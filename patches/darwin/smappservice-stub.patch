@@ -1,0 +1,132 @@
+diff --git a/src/frameworks/ServiceManagement/CMakeLists.txt b/src/frameworks/ServiceManagement/CMakeLists.txt
+index f5745389..f6f89ae2 100644
+--- a/src/frameworks/ServiceManagement/CMakeLists.txt
++++ b/src/frameworks/ServiceManagement/CMakeLists.txt
+@@ -19,6 +19,7 @@ add_framework(ServiceManagement
+ 
+ 	SOURCES
+ 	  ServiceManagement.c
++	  SMAppService.m
+ 
+ 	DEPENDENCIES
+ 		system
+diff --git a/src/frameworks/ServiceManagement/include/ServiceManagement/SMAppService.h b/src/frameworks/ServiceManagement/include/ServiceManagement/SMAppService.h
+new file mode 100644
+index 00000000..219e4b53
+--- /dev/null
++++ b/src/frameworks/ServiceManagement/include/ServiceManagement/SMAppService.h
+@@ -0,0 +1,41 @@
++#ifndef __SERVICE_MANAGEMENT_SMAPPSERVICE__
++#define __SERVICE_MANAGEMENT_SMAPPSERVICE__
++
++#include <TargetConditionals.h>
++#include <sys/cdefs.h>
++#include <Foundation/Foundation.h>
++
++#if !(TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR)
++
++typedef NS_ENUM(NSInteger, SMAppServiceStatus) {
++	SMAppServiceStatusNotRegistered = 3,
++	SMAppServiceStatusNotFound = 0,
++	SMAppServiceStatusRequiresApproval = 1,
++	SMAppServiceStatusEnabled = 2,
++};
++
++__attribute__((visibility("default")))
++__attribute__((objc_subclassing_restricted))
++
++@interface SMAppService : NSObject
++{
++	NSString* _identifier;
++}
++
++@property(readonly, class, nonatomic) SMAppService* mainApp;
++
++@property(readonly, nonatomic, copy) NSString* identifier;
++
+++ (instancetype)serviceWithName:(NSString*)serviceName;
+++ (instancetype)daemonWithPlistName:(NSString*)plistName;
+++ (instancetype)agentWithPlistName:(NSString*)plistName;
++
++- (SMAppServiceStatus)status;
++- (BOOL)registerAndReturnError:(NSError**)error;
++- (BOOL)unregisterAndReturnError:(NSError**)error;
++
++@end
++
++#endif
++
++#endif /* __SERVICE_MANAGEMENT_SMAPPSERVICE__ */
+\ No newline at end of file
+diff --git a/src/frameworks/ServiceManagement/SMAppService.m b/src/frameworks/ServiceManagement/SMAppService.m
+new file mode 100644
+index 00000000..656bd364
+--- /dev/null
++++ b/src/frameworks/ServiceManagement/SMAppService.m
+@@ -0,0 +1,65 @@
++#include <ServiceManagement/SMAppService.h>
++
++#if !(TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR)
++
++@interface SMAppService ()
++- (instancetype)initWithName:(NSString*)name;
++@end
++
++// Darling has no launchd approval flow, so every login/system item this API
++// can see is, from the client's point of view, enabled. Reporting anything
++// else makes on-demand anticheat agents (Riot's vgab on macOS 13+) look
++// uninstalled and pushes clients down their "no anticheat present" path.
++@implementation SMAppService
++
+++ (SMAppService*)mainApp
++{
++	return [SMAppService serviceWithName:[[NSBundle mainBundle] bundleIdentifier] ?: @"darling.mainApp"];
++}
++
+++ (instancetype)serviceWithName:(NSString*)serviceName
++{
++	return [[SMAppService alloc] initWithName:serviceName ?: @""];
++}
++
+++ (instancetype)daemonWithPlistName:(NSString*)plistName
++{
++	return [SMAppService serviceWithName:plistName];
++}
++
+++ (instancetype)agentWithPlistName:(NSString*)plistName
++{
++	return [SMAppService serviceWithName:plistName];
++}
++
++- (instancetype)initWithName:(NSString*)name
++{
++	if ((self = [super init])) {
++		_identifier = [name copy];
++	}
++	return self;
++}
++
++- (NSString*)identifier
++{
++	return _identifier;
++}
++
++- (SMAppServiceStatus)status
++{
++	return SMAppServiceStatusEnabled;
++}
++
++- (BOOL)registerAndReturnError:(NSError**)error
++{
++	return YES;
++}
++
++- (BOOL)unregisterAndReturnError:(NSError**)error
++{
++	return YES;
++}
++
++@end
++
++#endif
+\ No newline at end of file

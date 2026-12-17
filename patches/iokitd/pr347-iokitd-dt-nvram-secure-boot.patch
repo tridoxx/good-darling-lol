@@ -152,7 +152,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..eb97cc0262f342b0226294dc9cecc2c03e300dd6
 --- /dev/null
 +++ b/src/IODTNVRAM.mm
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,167 @@
 +/*
 + This file is part of Darling.
 +
@@ -177,6 +177,86 @@ index 0000000000000000000000000000000000000000..eb97cc0262f342b0226294dc9cecc2c0
 +#import <Foundation/NSData.h>
 +#import <Foundation/NSDictionary.h>
 +#import <Foundation/NSString.h>
++#include <pwd.h>
++#include <stdio.h>
++#include <string>
++#include <unistd.h>
++#include <vector>
++
++// Reads KEY=VALUE lines from the prefix's synthetic SMBIOS identity so the
++// NVRAM options node carries the same MLB/ROM the platform identity reports.
++// Missing file or keys simply omit the variables; defaults stay truthful.
++static std::string readSmbiosValue(const char* key)
++{
++	// iokitd runs with the prefix as its working directory, but not always
++	// with DPREFIX or a useful HOME, so try the usual roots in order.
++	std::string bases[3];
++	const char* dprefix = getenv("DPREFIX");
++	if (dprefix && *dprefix)
++		bases[0] = dprefix;
++	const char* home = getenv("HOME");
++	if (home && *home)
++		bases[1] = home;
++	bases[2] = ".";
++	FILE* f = nullptr;
++	for (const std::string& base : bases)
++	{
++		if (base.empty())
++			continue;
++		f = fopen((base + "/private/etc/darling-smbios.conf").c_str(), "r");
++		if (f)
++			break;
++	}
++	if (!f)
++		return std::string();
++	char line[512];
++	std::string value;
++	size_t keyLen = strlen(key);
++	while (fgets(line, sizeof(line), f))
++	{
++		if (strncmp(line, key, keyLen) == 0 && line[keyLen] == '=')
++		{
++			value = line + keyLen + 1;
++			while (!value.empty() && (value.back() == '\n' || value.back() == '\r'))
++				value.pop_back();
++			break;
++		}
++	}
++	fclose(f);
++	return value;
++}
++
++static NSData* smbiosData(const char* key)
++{
++	std::string v = readSmbiosValue(key);
++	if (v.size() >= 2 && v[0] == '0' && (v[1] == 'x' || v[1] == 'X'))
++		v = v.substr(2);
++	std::vector<uint8_t> bytes;
++	for (size_t i = 0; i + 1 < v.size(); i += 2)
++	{
++		auto hex = [](char c) -> int {
++			if (c >= '0' && c <= '9') return c - '0';
++			if (c >= 'A' && c <= 'F') return c - 'A' + 10;
++			if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++			return -1;
++		};
++		int hi = hex(v[i]), lo = hex(v[i + 1]);
++		if (hi < 0 || lo < 0)
++			break;
++		bytes.push_back((uint8_t)(hi * 16 + lo));
++	}
++	if (bytes.empty())
++		return nil;
++	return [NSData dataWithBytes: bytes.data() length: bytes.size()];
++}
++
++static NSString* smbiosString(const char* key)
++{
++	std::string v = readSmbiosValue(key);
++	if (v.empty())
++		return nil;
++	return [NSString stringWithUTF8String: v.c_str()];
++}
 +
 +const char* IODTNVRAM::className() const
 +{
@@ -195,10 +275,34 @@ index 0000000000000000000000000000000000000000..eb97cc0262f342b0226294dc9cecc2c0
 +{
 +	static const uint8_t policy = HostSecureBoot::hostPolicyByte();
 +	NSData* policyData = [NSData dataWithBytes: &policy length: sizeof(policy)];
-+	return @{
-+		@"boot-args": @"",
-+		@"94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy": policyData,
-+	};
++	// Default SIP state of a T2 Mac that has never touched csrutil: the
++	// four-byte csr-active-config bitfield every MacBookPro16,1 carries.
++	static const uint8_t csrActiveConfig[] = { 0x03, 0x08, 0x00, 0x00 };
++	NSMutableDictionary* properties = [NSMutableDictionary dictionary];
++	[properties setObject: @"" forKey: @"boot-args"];
++	[properties setObject: policyData
++				   forKey: @"94b73556-2197-4702-82a8-3e1337dafbfb:AppleSecureBootPolicy"];
++	[properties setObject: [NSData dataWithBytes: csrActiveConfig length: sizeof(csrActiveConfig)]
++				   forKey: @"csr-active-config"];
++	// A real install always has a console account name in NVRAM. The prefix's
++	// guest user wins over the host account iokitd itself runs as.
++	NSString* userName = smbiosString("SMBIOS_USERNAME");
++	if (!userName)
++	{
++		struct passwd* pw = getpwuid(geteuid());
++		if (pw && pw->pw_name && strcmp(pw->pw_name, "root") != 0)
++			userName = [NSString stringWithUTF8String: pw->pw_name];
++	}
++	if (userName)
++		[properties setObject: userName forKey: @"SystemUsername"];
++	// The 4D1EDE05 options node a T2 Mac populates with its board identity.
++	NSString* mlb = smbiosString("SMBIOS_MLB");
++	if (mlb)
++		[properties setObject: mlb forKey: @"4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14:MLB"];
++	NSData* rom = smbiosData("SMBIOS_ROM");
++	if (rom)
++		[properties setObject: rom forKey: @"4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14:ROM"];
++	return properties;
 +}
 +
 +bool IODTNVRAM::conformsTo(const char* className)

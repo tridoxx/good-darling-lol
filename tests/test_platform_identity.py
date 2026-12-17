@@ -40,7 +40,8 @@ class PlatformIdentityChecks(unittest.TestCase):
         self.assertEqual(result['model'], result['product-name'])
         self.assertEqual(result['IOPlatformUUID'], UUID)
         self.assertEqual(result['system-id'].hex().upper(), '33221100554477468899AABBCCDDEEFF')
-        self.assertEqual(result['ROM'], bytes.fromhex('0123456789AB'))
+        # Six-byte import migrates to the eight-byte T2 ROM form (checksum 0x0204).
+        self.assertEqual(result['ROM'], bytes.fromhex('0123456789AB0204'))
         self.assertNotIn('SpoofVendor', result)
 
     def test_gensmbios_partial_import_does_not_generate_missing_identity(self):

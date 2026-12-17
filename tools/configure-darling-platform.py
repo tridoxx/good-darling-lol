@@ -31,7 +31,7 @@ GENERATED_KEYS = ('IOPlatformSerialNumber', 'mlb-serial-number', 'IOPlatformUUID
                   'provisioning_UDID', 'system-id', 'ROM')
 STRINGS = {'IOPlatformSerialNumber': 64, 'manufacturer': 128, 'model': 128,
            'product-name': 128, 'board-id': 128, 'mlb-serial-number': 64}
-BYTES = {'ROM': 6, 'system-id': 16}
+BYTES = {'ROM': 8, 'system-id': 16}
 # Apple-registered OUIs (IEEE MA-L) for a generated ROM. iokitd publishes the
 # ROM as en0's IOMACAddress, and a Mac's built-in interface never carries a
 # locally administered address, so the presented MacBook Pro uses one of these.
@@ -48,6 +48,18 @@ ALIASES = {
     'SMBIOS_ROM': 'ROM', 'SMBIOS_SYSTEM_ID': 'system-id',
     'SMBIOS_PROVISIONING_UDID': 'provisioning_UDID',
 }
+
+
+def rom_with_checksum(rom6):
+    """Extend a 6-byte MAC to the 8-byte ROM a real T2 Mac stores in NVRAM.
+
+    The last two bytes are the big-endian sum of the first six, so readers
+    that verify the checksum see a coherent board ROM instead of a truncated
+    one.
+    """
+    if len(rom6) != 6:
+        raise ValueError('ROM base must be six bytes')
+    return rom6 + sum(rom6).to_bytes(2, 'big')
 
 
 def validate(properties):
@@ -68,6 +80,9 @@ def validate(properties):
         elif key in BYTES:
             if isinstance(value, str):
                 value = bytes.fromhex(value.replace(':', '').replace('-', ''))
+            if key == 'ROM' and isinstance(value, bytes) and len(value) == 6:
+                # Legacy six-byte identities migrate to the T2 eight-byte form.
+                value = rom_with_checksum(value)
             if not isinstance(value, bytes) or len(value) != BYTES[key]:
                 raise ValueError(key + ' has an invalid byte length')
         else:
@@ -230,7 +245,7 @@ def provision(properties, rom_oui=None):
     result.setdefault('provisioning_UDID', result['IOPlatformUUID'])
     if 'ROM' not in result:
         oui = rom_oui if rom_oui is not None else secrets.choice(APPLE_OUIS)
-        result['ROM'] = oui + secrets.token_bytes(3)
+        result['ROM'] = rom_with_checksum(oui + secrets.token_bytes(3))
     return validate(result)
 
 
@@ -277,6 +292,14 @@ def provisioning_files(prefix, properties, runtime_root, create_backup=True):
     for key, value in sorted(properties.items()):
         value = value.hex().upper() if isinstance(value, bytes) else value
         lines.append(reverse[key] + '=' + shlex.quote(value))
+    # iokitd publishes NVRAM SystemUsername from this key; keep it in sync with
+    # the prefix owner so regenerating the identity never drops the node.
+    try:
+        import pwd
+        lines.append('SMBIOS_USERNAME=' + shlex.quote(
+            pwd.getpwuid(Path(prefix).stat().st_uid).pw_name))
+    except (KeyError, OSError):
+        pass
     files = {
         'private/etc/darling-smbios.conf': ('\n'.join(lines) + '\n').encode(),
         'System/Library/CoreServices/SystemVersion.plist': version_plist,

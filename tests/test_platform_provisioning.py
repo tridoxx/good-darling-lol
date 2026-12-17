@@ -47,7 +47,9 @@ class ProvisioningChecks(unittest.TestCase):
             self.assertEqual(parsed.variant, uuid.RFC_4122)
             self.assertEqual(value['system-id'], parsed.bytes_le)
             self.assertEqual(value['provisioning_UDID'], str(parsed).upper())
-            self.assertEqual(len(value['ROM']), 6)
+            # T2 Macs store an eight-byte ROM: MAC plus a two-byte checksum.
+            self.assertEqual(len(value['ROM']), 8)
+            self.assertEqual(value['ROM'][6:], sum(value['ROM'][:6]).to_bytes(2, 'big'))
             # A Mac's en0 is globally administered unicast under an Apple OUI.
             self.assertEqual(value['ROM'][0] & 3, 0)
             self.assertIn(value['ROM'][:3], platform.APPLE_OUIS)
@@ -104,7 +106,9 @@ class ProvisioningChecks(unittest.TestCase):
         self.assertNotEqual(result['IOPlatformUUID'], platform.KNOWN_UUID)
         self.assertEqual(result['mlb-serial-number'], 'CUSTOM-BOARD')
         self.assertEqual(result['model'], 'CustomModel')
-        self.assertEqual(result['ROM'], bytes.fromhex('001122334455'))
+        # The legacy six-byte ROM migrates to the eight-byte T2 form with a
+        # big-endian sum checksum (0x00+0x11+0x22+0x33+0x44+0x55 == 0x00FF).
+        self.assertEqual(result['ROM'], bytes.fromhex('00112233445500FF'))
         self.assertEqual(legacy.with_name(legacy.name+'.before-platform-change').read_bytes(), original)
         before = result.copy()
         self.run_cli('--write')
