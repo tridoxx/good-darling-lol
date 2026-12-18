@@ -523,6 +523,17 @@ def launcher_helper(script):
         return False
 
 
+def load_gate_patcher():
+    """Import riot_gate_patcher from the launcher directory, or None."""
+    try:
+        if str(LAUNCHER_DIR) not in sys.path:
+            sys.path.insert(0, str(LAUNCHER_DIR))
+        import riot_gate_patcher
+        return riot_gate_patcher
+    except ImportError:
+        return None
+
+
 DISTROBOX_INIT_PATHS = ('/usr/bin/entrypoint', '/usr/bin/distrobox-init')
 
 
@@ -1195,7 +1206,7 @@ def run_supervised(command, prefix, darling, stop_after=0, clean=True,
                    own_namespace=None, runtime_at_start=None, guest_log=None,
                    league_exit=None, league_load=None, container=None,
                    stoppable=True, session_base=None, pin_game=None, pcore_cpus=PCORE_CPUS,
-                   wayland_lock=None):
+                   wayland_lock=None, gate_patch=None):
     """Run command, forward termination signals, then clean the session.
 
     Cleanup only runs when this launcher started the runtime. A second launch
@@ -1203,7 +1214,9 @@ def run_supervised(command, prefix, darling, stop_after=0, clean=True,
     when its own loader exits. `container` names the Toolbox container this
     session shares, and `stoppable` says whether the container may be stopped
     when this is the last session using it; both stay unused for a native
-    session.
+    session. `gate_patch` re-applies the Vanguard gate patch to the running
+    Riot Client on every poll, so a client that restores its own dylib on a
+    restart or self-update is patched again within one poll cycle.
     """
     if not clean:
         os.execvp(command[0], command)
@@ -1263,6 +1276,12 @@ def run_supervised(command, prefix, darling, stop_after=0, clean=True,
         else:
             log('RCLOL_GAME_PCORE_AFFINITY=1, but this CPU reports no performance cores; '
                 'not pinning the game', out)
+    if gate_patch is None:
+        gate_patch = os.environ.get('RCLOL_GATE_PATCH', '1') != '0'
+    gate_patcher = load_gate_patcher() if gate_patch else None
+    if gate_patch and gate_patcher is None:
+        log('RCLOL_GATE_PATCH=1, but riot-gate-patcher.py was not found '
+            'beside this supervisor; the gate stays unpatched', out)
     following = []
 
     def session_running():
@@ -1295,6 +1314,11 @@ def run_supervised(command, prefix, darling, stop_after=0, clean=True,
                 report_league_load(prefix, out=out)
             if pinner is not None:
                 pinner.poll(session_members(prefix, namespace, proc_root, own_namespace))
+            if gate_patcher is not None:
+                try:
+                    gate_patcher.patch_all(out=out)
+                except Exception:  # noqa: BLE001 - patching must never kill the session
+                    pass
             if stop_after > 0:
                 now = time.monotonic()
                 seen_client, idle_since, stop_now = idle_decision(
@@ -1393,6 +1417,10 @@ def main(argv=None):
     parser.add_argument('--wayland-window-lock', type=Path,
                         help='lock file the native Wayland shim holds while a window is up '
                              '(removed when the session ends)')
+    parser.add_argument('--gate-patch', choices=('auto', 'on', 'off'), default='auto',
+                        help='re-apply the Vanguard gate patch to the running Riot '
+                             'Client every poll (default: auto, on unless '
+                             'RCLOL_GATE_PATCH=0)')
     parser.add_argument('--no-clean', action='store_true',
                         help='leave the runtime alone after the child exits')
     parser.add_argument('command', nargs=argparse.REMAINDER)
@@ -1412,10 +1440,12 @@ def main(argv=None):
                  and os.environ.get('RCLOL_STOP_TOOLBOX', '1') != '0'
                  and not started_by_shell())
     try:
+        gate_patch = {'auto': None, 'on': True, 'off': False}[args.gate_patch]
         return run_supervised(command, prefix, args.darling, stop_after=max(0, args.stop_after),
                               clean=clean, runtime_at_start=args.runtime_at_start,
                               guest_log=args.guest_log, container=container,
-                              stoppable=stoppable, wayland_lock=args.wayland_window_lock)
+                              stoppable=stoppable, wayland_lock=args.wayland_window_lock,
+                              gate_patch=gate_patch)
     finally:
         # Guest processes that outlive this session keep their open descriptor.
         if args.wayland_window_lock is not None:
