@@ -56,6 +56,19 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
       `ui_ready` totalMs=59600, `renderer_bootstrap: 29889` (el estado que crasheaba),
       `player_products_all_ready_v2`, chat xmpp login, presence UPDATE e799bf12@br1 (draxxdx#linux),
       20 min estable (mldr/darlingserver uptime 20:34, cero GameCrashes nuevos, dmesg limpio).
+- [x] 0.6c Crash iokitd pid=9 (launch 2026-12-20 23:40, ~18 min runtime): LOLSIGFAIL sig=11
+      code=1 addr=0x0 rip=0x0 (salto/llamada a puntero nulo), LOLSIGFRAME n=0 pc=0x729BBC2FDE56,
+      n=1 pc=0x729BBC30655F (n=2,3 = 0x0). pid=9 = /usr/sbin/iokitd (rclol-game-decisions.log:10).
+      Frames 0x729B.... = direcciones guest dentro de las frameworks Darling que iokitd mapea
+      (IOKit / IOSurface / libGL / CoreFoundation), NO en el __text propio de iokitd (390KB).
+      Mi patch GPU (IOGraphicsAccelerator getProperties/registerSelf) está limpio: retorna
+      NSDictionary válido, gpuModelName() = string estática nunca-null, value-types sin punteros.
+      Cause probable: fuga de env host (launch PRE-fix RCLOL_FILTER_HOST_ENV) -> algún path/entry
+      del registry o del stack GPU/Metal resuelve a null -> salto a 0x0. NO reproduce: el iokitd
+      actual (rc4, pid 419167, binario 390424 del fix GPU) lleva 38+ min estable (State S, 4 threads,
+      108MB RSS) y sirvió el probe GPU del Bootstrap de RC (ioreg = 5500M/4GiB). Si recursa en una
+      partida real (init Metal más profundo), los LOLSIGFRAME pc=0x729BBC2FDE56/0x729BBC30655F
+      señalan la framework; symbolizar contra IOKit/IOSurface/libGL del prefijo con su load base.
 - [x] 0.7 endpoints: RC binary -> platform.riotgames.com + DataDogMetricReporter/datadog.
       LeagueClient binary -> DataDogMetricReporter, datadog. Sentry -> sentry.io (keys en tracing
       de sesiones previas: 819c51f9..., 08d82087..., dc547093...). gaps-mailbox via riot-messaging-service.
