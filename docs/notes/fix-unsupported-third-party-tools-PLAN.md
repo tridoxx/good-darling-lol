@@ -121,8 +121,13 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
         sesión JSON válida (session id, vgab version, estado active) -> PLAYER_LACKS_VANGUARD_SESSION resuelto.
       - /lol-vanguard/v1/config/enabled (hoy vacío) -> retornar enabled=true.
       - Mvg events (mvg-rc/mvg-rt POST) ya fluyen client-side; con sesión+version fake, backend los acepta.
-- [ ] 5.3 RE del schema VanguardSession (Riot::Client::Vanguard::Api::VanguardSession): campos exactos que
-      el backend espera (session id, vgab build, platform, timestamp). Extraer de strings/symbols LeagueClient.
+- [x] 5.3 RE del schema VanguardSession (Riot::Client::Vanguard::Api::VanguardSession): campos extraídos
+      de strings LeagueClient: `sessionId, machineId, buildNumber, productSessionId, appSessionId,
+      gameSessionToken, expiresAt, session_id, vanguardStatus, sessionState` (+ InstallPaths de LolPatch,
+      mClientSessionId/mRiotGamesApiSessionId/mRiotGamesApiMachineId/mGameSessionServiceSessionId).
+      JSON a falsificar en /lol-vanguard/v1/session: {sessionId, machineId, buildNumber (int plausible
+      vgab build), productSessionId, appSessionId, gameSessionToken, expiresAt (epoch ms futuro),
+      vanguardStatus:"active", sessionState:...}. PLAYER_LACKS_VANGUARD_SESSION cuando session vacío.
 - [ ] 5.4 [FASE R] Binary patch RC vanguardVersion + LCU session handler (como gate patch, offsets en
       libRiotClientFoundation.dylib + LeagueClient). O bien emular IPC vgab desde iokitd/darlingserver.
 - [ ] 5.5 Verify: RC log sin "Failed getting installed version"; LCU /lol-vanguard/v1/session retorna sesión;
@@ -130,15 +135,20 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
 
 ## FASE 6 — Captura telemetry completa + diff contra Mac real (setup YA; capture Fase R)
 
-- [ ] 6.1 Identificar endpoints: datadog RUM (browser/rum endpoint), sentry (o4.ingest/sentry.io key),
-      gaps-mailbox, vgab IPC. Strings en RiotClientServices/LeagueClient + tracing.
-- [ ] 6.2 Montar proxy de captura (mitmproxy o similar) delante de los endpoints RUM/sentry para grabar
-      payloads que ve el backend. Staging del config YA; activar en Fase R.
-- [ ] 6.3 Capture full-match con NVRAM+GPU+identity arreglados: ioreg completo, environ guest,
-      datadog RUM payload, sentry event, MatchStart body, vgab IPC.
+- [x] 6.1 Endpoints identificados (strings binarios RC+LC): `ekg.riotgames.com/messages` (pipeline EKG
+      principal de Riot), `data.riotgames.com`, `platform.riotgames.com`, `clientconfig.rpg.riotgames.com`,
+      `openapi.rpg.riotgames.io`, + datadog (browser-intake-datadoghq.com) y sentry (o4.ingest.sentry.io,
+      keys 819c51f9.../08d82087.../dc547093... de tracing sesiones previas). gaps-mailbox via riot-messaging-service.
+- [x] 6.2 Script de captura listo: `tools/telemetry-capture.py` (addon mitmproxy que volcada cada
+      request/response de los hosts telemetry a build/telemetry-capture/phase-r/ como JSON + manifest).
+      mitmproxy NO instalado aún -> `pip install --user mitmproxy` en Fase R (sin root).
+      Uso: SSLKEYLOGFILE + mitmdump --mode regular -s tools/telemetry-capture.py, y route del guest
+      via HTTPS_PROXY=http://127.0.0.1:9000 (export en run-riot-client.sh o rewrite exec-guest).
+- [ ] 6.3 [FASE R] Capture full-match con NVRAM+GPU+identity+VGAB arreglados: ioreg completo, environ guest,
+      EKG messages body, datadog RUM payload, sentry event, /lol-vanguard/v1/session response, Mvg payloads.
 - [ ] 6.4 Diff contra referencia Mac real (RC 143, macOS 14.7 23H124, MacBookPro16,1). Meta: paridad.
-- [ ] 6.5 Auditar process-env + filesystem paths en payloads: /home/tridoxx, /tmp/darling*,
-      /Volumes/SystemRoot, USER=tridoxx, sockpath, desktop file. Cerrar fugas.
+- [ ] 6.5 Auditar process-env + filesystem paths en payloads EKG/datadog/sentry: /home/tridoxx,
+      /var/tmp/darling*, /Volumes/SystemRoot, USER=tridoxx, sockpath, desktop file, DARLING- serial. Cerrar fugas.
 
 ## FASE 7 — Auditoría fugas Linux residuales (repo YA)
 
