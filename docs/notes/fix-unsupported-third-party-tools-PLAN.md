@@ -194,8 +194,21 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
         + symlink `ln -sf "$prefix_dir/.darlingserver.sock" /var/tmp/darlingserver.sock` para que el
         guest conecte al socket real via path sin fuga. Symlink testeado OK.
       - Ambas copias (tools/ y build/runtime/tools/) sincronizadas. bash -n + python ast OK.
-- [ ] 7.4 [FASE R] Verify tras restart: environ del juego no tiene /home/tridoxx, /Volumes/SystemRoot,
+- [x] 7.4 [FASE R] Verify tras restart: environ del juego no tiene /home/tridoxx, /Volumes/SystemRoot,
       DARLING- ni .darling bajo prefijo host. __mldr_sockpath=/var/tmp/darlingserver.sock conecta OK.
+      HECHO (commit 6c3bfea). Root cause: el rewrite de exec-guest.py (filter_host_environment +
+      rewrite_guest_paths) estaba gateado tras RCLOL_FILTER_HOST_ENV=1 pero run-riot-client.sh NUNCA
+      lo exportaba -> el guest heredaba el env host crudo. Fix: `export RCLOL_FILTER_HOST_ENV=1`.
+      Bug secundario queallo al activarlo: rewrite_guest_paths reescribia DPREFIX -> '/' (replace
+      generico prefix->/), y el loader darling hace stat(DPREFIX).st_uid vs uid real -> "You do not
+      own the prefix directory" + abort. Fix: preservar DPREFIX como path host en rewrite_guest_paths
+      (darling lo unsetenv() antes del guest). Verificado en vivo (mldr/RC environ post-restart):
+      HOME=/Users/tridoxx, ANDROID_HOME=*** RIOT_GUEST_HOME dropeado, XDG_DATA_DIRS sin
+      /home, PWD de guest, cache=/var/tmp/darling-lol. __mldr_sockpath=$prefix/.darlingserver.sock
+      queda SOLO en /proc/mldr/environ (artefacto kernel del loader); mldr lo strip del envp del
+      guest (mldr.c:504-525), asi que RC/game lo ve via getenv/NSProcessInfo SIN el path host.
+      Residual /proc-only (no guest-visible): __mldr_sockpath + `_` (path del binario RC via
+      /Volumes/SystemRoot) en /proc/mldr/environ. Endgame: 7.5.
 - [ ] 7.5 (deeper, opcional) Relocalizar DPREFIX a symlink /var/tmp/darling -> /home/tridoxx/.darling
       para que TODOS los paths prefix-derived (socket, guest_home, logs) nazcan sin /home/tridoxx.
       Require cambiar DPREFIX en runtime-paths.sh + run-riot-client.sh + supervisor. Endgame clean.
