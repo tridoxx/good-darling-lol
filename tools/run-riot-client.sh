@@ -86,6 +86,10 @@ fi
 case "$memory_bytes" in ''|*[!0-9]*) ;; *) export RCLOL_MEMORY_BYTES="$memory_bytes";; esac
 export RCLOL_GPU_NAME="$gpu_name"
 export RCLOL_GPU_VRAM_MB="$gpu_vram"
+# Turn on exec-guest.py's host-environment filter + guest path rewrite so the
+# game never inherits /home/<user>, the prefix, RIOT_GUEST_HOME, ANDROID_HOME or
+# the host __mldr_sockpath. exec-guest.py pops this var once it has run.
+export RCLOL_FILTER_HOST_ENV=1
 # The host CPU vendor from a cpuinfo file. $1 replaces /proc/cpuinfo in tests.
 rclol_host_cpu_vendor() {
  awk -F': *' '/^vendor_id/ {print $2; exit}' "$1" 2>/dev/null
@@ -600,6 +604,9 @@ export __GL_SHADER_DISK_CACHE_PATH
 # /home/<user>/.darling/.darlingserver.sock host path. Symlink it to the real prefix
 # socket; darlingserver (re)creates the target at runtime, the link resolves then.
 ln -sf "$prefix_dir/.darlingserver.sock" /var/tmp/darlingserver.sock 2>/dev/null || true
+# Pin the guest-visible loader socket path to the /var/tmp symlink so the game
+# never inherits the $DPREFIX/.darlingserver.sock host path the loader re-derives.
+export __mldr_sockpath=/var/tmp/darlingserver.sock
 # NVIDIA proprietary driver: limit pre-rendered frames.
 export __GL_MaxFramesAllowed="${__GL_MaxFramesAllowed:-1}"
 # Threaded optimizations stay off: with them, NVIDIA 580 (the last branch for

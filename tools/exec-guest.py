@@ -105,6 +105,19 @@ def rewrite_guest_paths(environ):
     if 'RIOT_GUEST_HOME' in environ:
         del environ['RIOT_GUEST_HOME']
         changed.append('RIOT_GUEST_HOME(dropped)')
+    # __mldr_sockpath is re-derived by the loader from DPREFIX (the host prefix
+    # path); pin the guest-visible value to the /var/tmp symlink run-riot-client.sh
+    # creates, so the game never sees /home/<user>/.darling/.darlingserver.sock.
+    environ['__mldr_sockpath'] = sock_guest
+    changed.append('__mldr_sockpath(pinned)')
+    # The darling loader reads DPREFIX host-side to locate the prefix and runs a
+    # prefix-ownership check (stat(prefix).st_uid vs the real uid). The generic
+    # prefix->/ rewrite above would turn DPREFIX into "/" (root-owned), aborting
+    # the loader with "You do not own the prefix directory"; keep it the host path.
+    # darling unsetenv()s it before the guest starts, so the guest never sees it.
+    if prefix:
+        environ['DPREFIX'] = prefix
+        changed.append('DPREFIX(kept-host)')
     # XDG_DATA_DIRS: strip entries that name the host home (flatpak/snap under /home).
     if 'XDG_DATA_DIRS' in environ:
         parts = [p for p in environ['XDG_DATA_DIRS'].split(':') if p and '/home/' not in p]
