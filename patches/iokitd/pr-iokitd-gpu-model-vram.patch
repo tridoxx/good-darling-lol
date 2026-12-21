@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tridoxx <tridoxx@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 00:20:00 -0500
+Subject: [PATCH] iokitd: publish GPU model + VRAM on the IOAccelerator entry
+
+The synthetic IOGraphicsAccelerator2 entries published an empty property set,
+so sentry-native's system context (and the game's IOKit GPU probe) read
+system.gpu.name=UNKNOWN, system.gpu.driver=UNKNOWN and system.gpu.memory=4 MiB
+instead of the MacBookPro16,1's AMD Radeon Pro 5500M / 4 GiB. The compat
+profile already presents the host NVIDIA cards as 0x1002:0x7340 and Metal
+already reports the 5500M name; only the IOAccelerator entry was silent.
+
+- IOGraphicsAccelerator now carries the presented vendor/device + VRAM and
+  overrides getProperties() to publish model, vendor-id, device-id, VRAM and
+  total-vram. NVIDIA hosts publish no mem_info_vram_total, so a 5500M falls
+  back to 4 GiB and an integrated UHD 630 to a 1.5 GiB carve-out.
+
+Verified live: ioreg -r -c IOAccelerator now reports model "AMD Radeon Pro
+5500M", vendor-id 02100000, device-id 40730000, VRAM/total-vram 4294967296.
+
+diff --git a/src/IOGraphicsAccelerator.h b/src/IOGraphicsAccelerator.h
+index 050fe50..4dc4bfe 100644
+--- a/src/IOGraphicsAccelerator.h
++++ b/src/IOGraphicsAccelerator.h
+@@ -49,11 +49,19 @@ private:
+ class IOGraphicsAccelerator : public IOService
+ {
+ public:
++	IOGraphicsAccelerator(uint32_t vendor, uint32_t device, uint64_t vramBytes);
++
+ 	const char* className() const override;
+ 	bool conformsTo(const char* className) override;
+ 	NSDictionary* matchingDictionary() override;
++	NSDictionary* getProperties() override;
+ 
+ 	static void registerSelf(ServiceRegistry* targetServiceRegistry);
++
++private:
++	uint32_t m_vendor;
++	uint32_t m_device;
++	uint64_t m_vramBytes;
+ };
+ 
+ #endif
+diff --git a/src/IOGraphicsAccelerator.mm b/src/IOGraphicsAccelerator.mm
+index 186d27b..30b1ee8 100644
+--- a/src/IOGraphicsAccelerator.mm
++++ b/src/IOGraphicsAccelerator.mm
+@@ -81,6 +81,43 @@ NSDictionary* IOGraphicsAccelerator::matchingDictionary()
+ 	};
+ }
+ 
++IOGraphicsAccelerator::IOGraphicsAccelerator(uint32_t vendor, uint32_t device, uint64_t vramBytes)
++: m_vendor(vendor), m_device(device), m_vramBytes(vramBytes)
++{
++}
++
++// The marketing name + dedicated memory a real MacBookPro16,1 publishes for the
++// PCI IDs this accelerator is presented with. sentry-native's system.gpu.name /
++// system.gpu.memory and the game's IOKit GPU probe read "model" / "VRAM" off the
++// IOAccelerator entry; with an empty property set the guest reported UNKNOWN and
++// a 4 MiB fallback.
++static const char* gpuModelName(uint32_t vendor, uint32_t device)
++{
++	if (vendor == 0x8086)
++		return "Intel UHD Graphics 630";
++	// 0x1002/0x7340 is the Radeon Pro 5500M the compat profile presents; any
++	// other AMD id on this machine is the same card.
++	return "AMD Radeon Pro 5500M";
++}
++
++NSDictionary* IOGraphicsAccelerator::getProperties()
++{
++	// The host NVIDIA driver does not publish mem_info_vram_total, so the
++	// presented card's size is the fallback: the MacBookPro16,1's 5500M has
++	// 4 GiB, the integrated UHD 630 a 1.5 GiB shared carve-out.
++	uint64_t vram = m_vramBytes;
++	if (vram == 0)
++		vram = (m_vendor == 0x8086) ? (1536ULL * 1024 * 1024) : (4ULL * 1024 * 1024 * 1024);
++
++	return @{
++		@"model": [NSString stringWithUTF8String:gpuModelName(m_vendor, m_device)],
++		@"vendor-id": dataForWord(m_vendor),
++		@"device-id": dataForWord(m_device),
++		@"VRAM": @((unsigned long long) vram),
++		@"total-vram": @((unsigned long long) vram),
++	};
++}
++
+ void IOGraphicsAccelerator::registerSelf(ServiceRegistry* targetServiceRegistry)
+ {
+ 	static bool registered = false;
+@@ -96,7 +133,7 @@ void IOGraphicsAccelerator::registerSelf(ServiceRegistry* targetServiceRegistry)
+ 	unsigned int index = 0;
+ 	for (const auto& gpu : IOGraphicsAcceleratorIds::accelerators())
+ 	{
+-		IOGraphicsAccelerator* accelerator = new IOGraphicsAccelerator;
++		IOGraphicsAccelerator* accelerator = new IOGraphicsAccelerator(gpu.presented.vendor, gpu.presented.device, gpu.host.vramBytes);
+ 		// Pin before registering anything, so a refused ID leaves no orphan entry.
+ 		if (!accelerator->assignId(gpu.registryId))
+ 		{
+-- 
+2.43.0

@@ -80,11 +80,18 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
 - [x] 2.2 Topología: host = 2x NVIDIA (RTX 5060 Ti + 3060 Ti) -> ambas mapean a 5500M (vendor 0x10de).
       MacBookPro16,1 real = 1x 5500M + 1x Intel UHD 630 (iGPU Intel). Host NO tiene iGPU Intel -> pr281-apu-dgpu-split
       (APU next to dGPU) NO dispara (no hay APU). Falta FABRICAR la UHD 630 como 2da GPU.
-- [ ] 2.3 [FASE R] Hunt del probe de sentry system.gpu.name/memory (IOAccelerator model? sysctl hw.gpu?
-      IOPCIDevice?). Spoofear a "AMD Radeon Pro 5500M" + 4096MB (4294967296), no 4MB.
+- [x] 2.3 Probe de sentry hallado: sentry-native (sdk sentry.native 0.7.0/crashpad) lee system.gpu.name/
+      driver/memory del entry IOAccelerator (IOGraphicsAccelerator2) via IOKit. Darling publicaba props
+      VACÍAS `{}` -> system.gpu.name=UNKNOWN, driver=UNKNOWN, memory=4194304 (4MB fallback; NVIDIA host no
+      publica mem_info_vram_total -> vramBytes=0). El probe Metal del juego (graphics.adapter) SÍ daba
+      5500M; solo la entry IOAccelerator estaba muda. FIX: IOGraphicsAccelerator ahora lleva vendor/device/
+      vram presentados y override-a getProperties() publicando model/vendor-id/device-id/VRAM/total-vram.
+      Patch: patches/iokitd/pr-iokitd-gpu-model-vram.patch (en series). Rebuild iokitd 390424.
 - [ ] 2.4 [FASE R] Topología: presentar GPU0=5500M, GPU1=Intel UHD 630 (fabricar iGPU Intel; patch Metal/IOKit
-      para 2da device = Intel UHD 630 en vez de 2x 5500M).
-- [ ] 2.5 Verify: sentry event system.gpu.name="AMD Radeon Pro 5500M", gpu.memory=4294967296, dos GPUs (5500M+UHD630).
+      para 2da device = Intel UHD 630 en vez de 2x 5500M). Host = 2x NVIDIA -> ambas = 5500M (falta UHD 630).
+- [x] 2.5 Verify (ioreg vivo): IOAccelerator ahora reporta model="AMD Radeon Pro 5500M", vendor-id=02100000,
+      device-id=40730000, VRAM/total-vram=4294967296 (4GB). Pendiente: sentry event de partida real con
+      system.gpu.name="AMD Radeon Pro 5500M" + gpu.memory=4294967296 (requiere correr juego; ioreg ya OK).
 
 ## FASE 3 — Platform identity: matar serial DARLING- (repo YA; verify Fase R)
 
