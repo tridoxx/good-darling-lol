@@ -43,6 +43,19 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
       LeagueClient 16.24 LA1, LeagueClientUxHelper (varios). Un crash LeagueClient trae user
       id 4167451896087488 (draxxdx). Game crash 0c472d5e: system.gpu.name UNKNOWN + gpu.memory
       4194304 (4MB) — ANOMALÍA vs sysprof 5500M+4GB.
+- [x] 0.6b SIGSEGV rip=0x10002A838 (crash 2026-12-20 22:27, .run 27133413, game.clientstate=Bootstrap,
+      release 16.24 LA1, gpu.name=UNKNOWN/4MB). Symbolize: RiotClientServices __text (PIE base
+      0x100000000, __text VMA 0x100007d40); rip=0x10002A838 cae dentro de un `callq` a un dyld stub
+      (función importada, target 0x10114855e) en una función teardown/cleanup durante Bootstrap
+      (movq/addq de args -> call import -> cmpq $0x16,%r15 -> call local 0x1000297b0 -> epilogue).
+      Binarios STRIPPED (sin symtab) -> no hay nombre de función; sin minidump/backtrace en disco
+      (sentry-event = solo tags, breadcrumbs 0 bytes, sin .dmp/.ips, DiagnosticReports vacío).
+      Root cause probable: path de init GPU/Metal en Bootstrap que choca con IOAccelerator vacío
+      (UNKNOWN/4MB) -> fix iokitd (Fase 2.3) publica model=5500M/VRAM=4GiB. RESUELTO (empírico):
+      el RC actual (post-fix GPU+env) pasa Bootstrap COMPLETO — log 2026-12-21T00-58-13:
+      `ui_ready` totalMs=59600, `renderer_bootstrap: 29889` (el estado que crasheaba),
+      `player_products_all_ready_v2`, chat xmpp login, presence UPDATE e799bf12@br1 (draxxdx#linux),
+      20 min estable (mldr/darlingserver uptime 20:34, cero GameCrashes nuevos, dmesg limpio).
 - [x] 0.7 endpoints: RC binary -> platform.riotgames.com + DataDogMetricReporter/datadog.
       LeagueClient binary -> DataDogMetricReporter, datadog. Sentry -> sentry.io (keys en tracing
       de sesiones previas: 819c51f9..., 08d82087..., dc547093...). gaps-mailbox via riot-messaging-service.
