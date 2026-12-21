@@ -59,10 +59,16 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
 - [x] 1.2 Diagnóstico binario vs source: iokitd binario Dec17 00:27 ANTERIOR a
       IOPlatformExpertDevice.mm source Dec17 08:36 (fix de overrides). El source YA tiene
       el código correcto (load plist + addEntriesFromDictionary). Solo falta rebuild.
-- [ ] 1.3 [FASE R] Rebuild iokitd desde source actual (incluye fix 08:36 overrides + pr347 11:48).
-- [ ] 1.4 [FASE R] Reemplazar /usr/local/libexec/darling/usr/sbin/iokitd + restart runtime.
-- [ ] 1.5 Verificar: ioreg IOPlatformExpertDevice -> IOPlatformSerialNumber=C02ZC122MD6N (no DARLING-),
-      IOPlatformUUID=C1DC4929-4DAC-4FA3-BB71-5319C78837A1 (no host-derived 0FB8404E).
+- [x] 1.3 Rebuild iokitd desde source actual. CAUSA RAÍZ encontrada: configure-darling-platform.py
+      provisiona ROM de 8 bytes (MAC 6 + checksum 2, forma NVRAM T2), pero PlatformIdentity.h properties()
+      validaba ROM==6 -> rechazaba el plist ENTERO -> cero overrides (ioreg mostraba DARLING-A2CD5B08 +
+      UUID host 0FB8404E). Fix: ROM acepta 6 u 8 bytes; en0 IOMACAddress usa los primeros 6 del ROM de 8.
+      Patch: patches/iokitd/pr-iokitd-rom-8byte-t2.patch (en series). Rebuild 390200 bytes, make iokitd 100%.
+- [x] 1.4 Reemplazado /usr/local/libexec/darling/usr/sbin/iokitd (sudo) + prefijo
+      /home/tridoxx/.darling/usr/sbin/iokitd (el que mldr carga de verdad) + restart runtime.
+- [x] 1.5 Verificado vivo: ioreg IOPlatformExpertDevice -> IOPlatformSerialNumber=C02ZC122MD6N,
+      IOPlatformUUID=C1DC4929-4DAC-4FA3-BB71-5319C78837A1, ROM=001ec213fd0a01fa, MLB=C02908609CDN9PRUE,
+      board-id=Mac-E1008331FDC96864, system-id=2949dcc1...; en0 IOMACAddress=001ec213fd0a. DARLING- muerto.
 
 ## FASE 2 — GPU spoof coherente (repo YA; verify en Fase R)
 
@@ -88,9 +94,10 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
       leer el plist (0600 tridoxx). PERO el binario iokitd corriendo (Dec17 00:27) es ANTERIOR al
       source IOPlatformExpertDevice.mm (Dec17 08:36) -> el fix de overrides no está en el binario.
       Vivo: IOPlatformUUID=0FB8404E (host-derived), Serial=DARLING-A2CD5B08. Esperados: C1DC4929, C02ZC122MD6N.
-- [x] 3.2 Source ya correcto; no requiere cambio de código. Solo rebuild (=Fase 1.3).
-- [ ] 3.3 [FASE R] Rebuild iokitd + restart -> verify ioreg IOPlatformSerialNumber=C02ZC122MD6N,
-      IOPlatformUUID=C1DC4929-4DAC-4FA3-BB71-5319C78837A1 (sin DARLING-, sin host-derived).
+- [x] 3.2 Source casi correcto; solo faltaba el fix ROM 6-vs-8 (1.3). Parcheados PlatformIdentity.h
+      + IOEthernetInterface.mm (pr-iokitd-rom-8byte-t2.patch, validado con git apply --check).
+- [x] 3.3 Rebuild iokitd (390200) + restart -> verify ioreg IOPlatformSerialNumber=C02ZC122MD6N,
+      IOPlatformUUID=C1DC4929-4DAC-4FA3-BB71-5319C78837A1 (sin DARLING-, sin host-derived 0FB8404E).
 
 ## FASE 4 — gameId / MatchStart a Vanguard (PARCIALMENTE OK)
 
@@ -149,6 +156,16 @@ Capturas vivas en `build/telemetry-capture/2026-12-20-live/`.
 - [ ] 6.4 Diff contra referencia Mac real (RC 143, macOS 14.7 23H124, MacBookPro16,1). Meta: paridad.
 - [ ] 6.5 Auditar process-env + filesystem paths en payloads EKG/datadog/sentry: /home/tridoxx,
       /var/tmp/darling*, /Volumes/SystemRoot, USER=tridoxx, sockpath, desktop file, DARLING- serial. Cerrar fugas.
+- [x] 6.6 Script master de volcado: `tools/capture-all.sh [RUN_DIR]` — vuelca a build/telemetry-capture/phase-r-<ts>/
+      todo lo RELEVANTE al objetivo (no ruido): ioreg (IODTNVRAM, IOPlatformExpertDevice, IOAccelerator,
+      IOGraphicsAccelerator, full.plist + host-nvram), environ de game/RC/LeagueClient/LeagueClientUx/
+      darlingserver/supervisor, system_profiler+sysctl host y guest, plist/prop/smbios, endpoints LCU
+      (vanguard session/config/mvg-rc/mvg-rt, gameflow, lobby, login, match-history), sentry events,
+      logs LeagueClient+tracing JSON, logs RC, game logs (r3dlog/netlog/GameCrashes), crash dumps .ips/.crash.
+      Verificado: corrida real 15M/69 archivos; ioreg capturado muestra el fix ROM (C02ZC122MD6N,
+      C1DC4929, ROM 001ec213fd0a01fa). Paths ioreg/sysctl corregidos a ruta absoluta del prefijo
+      (`darling exec $PREFIX/usr/sbin/...`, la que funciona; el guest /usr/sbin/ devuelve "not supported").
+      Nota: LCU sale vacío si LeagueClient no está corriendo (sin lockfile); capturar con el juego abierto.
 
 ## FASE 7 — Auditoría fugas Linux residuales (repo YA)
 

@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tridoxx <tridoxx@users.noreply.github.com>
+Date: Sat, 20 Dec 2026 23:45:00 -0500
+Subject: [PATCH] iokitd: accept the 8-byte T2 board ROM in platform identity
+ overrides
+
+configure-darling-platform.py provisions an 8-byte ROM (6-byte MAC + 2-byte
+big-endian checksum, the form a real T2 Mac stores in NVRAM), but
+IOPlatformExpertDevice's properties() validation required exactly 6 bytes and
+rejected the entire darling-platform.plist. The guest then fell back to the
+host-derived UUID and the DARLING- serial instead of the provisioned
+MacBookPro16,1 identity.
+
+- PlatformIdentity.h: ROM accepts 6 or 8 bytes (system-id stays 16).
+- IOEthernetInterface.mm: en0 IOMACAddress uses the first 6 bytes of an 8-byte
+  ROM (the MAC prefix) instead of the 02:00:00:00:00:01 fallback.
+
+Verified live: ioreg IOPlatformExpertDevice reports IOPlatformSerialNumber
+C02ZC122MD6N, IOPlatformUUID C1DC4929-4DAC-4FA3-BB71-5319C78837A1, ROM
+001ec213fd0a01fa, MLB C02908609CDN9PRUE; en0 IOMACAddress 001ec213fd0a.
+
+diff --git a/src/PlatformIdentity.h b/src/PlatformIdentity.h
+index 4c945a3..c9b2d2c 100644
+--- a/src/PlatformIdentity.h
++++ b/src/PlatformIdentity.h
+@@ -44,7 +44,15 @@ inline NSDictionary* properties(id configuration) {
+             if (source[@"system-id"] && ![source[@"system-id"] isEqual:systemID]) return nil;
+             result[@"system-id"] = systemID;
+         } else if ([key isEqual:@"ROM"] || [key isEqual:@"system-id"]) {
+-            if (![value isKindOfClass:[NSData class]] || [value length] != ([key isEqual:@"ROM"] ? 6 : 16)) return nil;
++            if (![value isKindOfClass:[NSData class]]) return nil;
++            size_t len = [value length];
++            if ([key isEqual:@"ROM"]) {
++                // 6-byte MAC, or the 8-byte T2 board ROM (MAC + 2-byte big-endian
++                // checksum) that configure-darling-platform.py provisions.
++                if (len != 6 && len != 8) return nil;
++            } else {
++                if (len != 16) return nil;
++            }
+             result[key] = value;
+         } else if ([key isEqual:@"IOPlatformSerialNumber"]) {
+             if (!printable(value, 64)) return nil;
+diff --git a/src/IOEthernetInterface.mm b/src/IOEthernetInterface.mm
+index 06c3331..a268eb3 100644
+--- a/src/IOEthernetInterface.mm
++++ b/src/IOEthernetInterface.mm
+@@ -35,9 +35,11 @@ static NSData* primaryMacAddress()
+ 
+ 	NSDictionary* overrides = DarlingPlatformIdentity::load("/private/etc/darling-platform.plist");
+ 	NSData* rom = overrides ? overrides[@"ROM"] : nil;
+-	if ([rom isKindOfClass:[NSData class]] && [rom length] == 6)
++	if ([rom isKindOfClass:[NSData class]] && ([rom length] == 6 || [rom length] == 8))
+ 	{
+-		cached = [rom copy];
++		// T2 Macs store an 8-byte board ROM (6-byte MAC + 2-byte checksum);
++		// en0's IOMACAddress is the 6-byte MAC prefix.
++		cached = ([rom length] == 8) ? [rom subdataWithRange:NSMakeRange(0, 6)] : [rom copy];
+ 		return cached;
+ 	}
+ 
+-- 
+2.43.0
