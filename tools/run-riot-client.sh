@@ -570,7 +570,10 @@ export MESA_NO_ERROR="${MESA_NO_ERROR:-1}"
 # recompiles every shader on start (212 such lines in one launcher log). The host Mesa
 # loaded into the guest reads MESA_SHADER_CACHE_DIR verbatim, so point it at a host
 # directory; Mesa creates mesa_shader_cache/ and radv_builtin_shaders/ below it.
-cache_root=${XDG_CACHE_HOME:-${HOME:-$prefix_dir}/.cache}/darling-lol
+# Default under /var/tmp (persistent, world-writable) so the guest-visible value never
+# carries /home/<user>; a user-set MESA_SHADER_CACHE_DIR/__GL_SHADER_DISK_CACHE_PATH still
+# wins below. The host XDG_CACHE_HOME/HOME both name /home/<user> and would leak it.
+cache_root=/var/tmp/darling-lol
 MESA_SHADER_CACHE_DIR="${MESA_SHADER_CACHE_DIR:=$cache_root}"
 # A directory that cannot be created (root-owned parent, full disk) makes Mesa
 # disable the disk cache silently, so every game recompiles every pipeline and
@@ -592,6 +595,11 @@ if [ -z "${__GL_SHADER_DISK_CACHE_PATH-}" ]; then
 	mkdir -p "$__GL_SHADER_DISK_CACHE_PATH" 2>/dev/null || true
 fi
 export __GL_SHADER_DISK_CACHE_PATH
+# The guest connects to the darling server through the rewritten __mldr_sockpath
+# (/var/tmp/darlingserver.sock, set by exec-guest.py) so it never sees the
+# /home/<user>/.darling/.darlingserver.sock host path. Symlink it to the real prefix
+# socket; darlingserver (re)creates the target at runtime, the link resolves then.
+ln -sf "$prefix_dir/.darlingserver.sock" /var/tmp/darlingserver.sock 2>/dev/null || true
 # NVIDIA proprietary driver: limit pre-rendered frames.
 export __GL_MaxFramesAllowed="${__GL_MaxFramesAllowed:-1}"
 # Threaded optimizations stay off: with them, NVIDIA 580 (the last branch for
