@@ -127,6 +127,18 @@ displays() { # one line per GPU: kind|vendor|device|vram MB or empty|name|bus
  valid_vram "$profile_vram" || profile_vram=
  host_vram=${RCLOL_HOST_GPU_VRAM_MB:-}
  valid_vram "$host_vram" || host_vram=
+ # In mac mode with no Intel host card, only the first discrete-mapped card is
+ # the Radeon Pro 5500M; later discrete cards become the integrated UHD 630,
+ # like IOGraphicsAcceleratorIds::acceleratorsFor (iokitd) and MTLDeviceInfo
+ # ::macGpuName (Metal). Pre-scan for an Intel card and arm the discrete latch.
+ host_has_intel=0
+ if [ "$mac_gpu_profile" = 1 ]; then
+  for card in "$host"/sys/class/drm/card[0-9] "$host"/sys/class/drm/card[0-9][0-9]; do
+   [ -r "$card/device/vendor" ] || continue
+   [ "$(sed 's/^0x//' "$card/device/vendor")" = 8086 ] && host_has_intel=1
+  done
+ fi
+ discrete_assigned=0
  for card in "$host"/sys/class/drm/card[0-9] "$host"/sys/class/drm/card[0-9][0-9]; do
   [ -r "$card/device/vendor" ] || continue
   vendor=$(sed 's/^0x//' "$card/device/vendor"); device=$(sed 's/^0x//' "$card/device/device")
@@ -149,6 +161,11 @@ displays() { # one line per GPU: kind|vendor|device|vram MB or empty|name|bus
   [ -n "$name" ] || name=$(pci_name "$vendor" "$device"); [ -n "$name" ] || name="Display"
   if [ "$mac_gpu_profile" = 1 ]; then
    [ "$vendor" = 1002 ] && presented_as_integrated "$card" && vendor=8086
+   # No Intel host card: the first discrete card owns the 5500M, later discrete
+   # cards become the integrated UHD 630 (MacBookPro16,1's pair).
+   if [ "$host_has_intel" = 0 ] && { [ "$vendor" = 1002 ] || [ "$vendor" = 10de ]; }; then
+    if [ "$discrete_assigned" = 1 ]; then vendor=8086; else discrete_assigned=1; fi
+   fi
    case "$vendor" in
     1002|10de) vendor=1002; device=7340; name='AMD Radeon Pro 5500M'
           valid_vram "$vram" || vram=4096
@@ -206,7 +223,12 @@ software() {
  name=$(sw_vers -productName 2>/dev/null); version=$(sw_vers -productVersion 2>/dev/null)
  build=$(sw_vers -buildVersion 2>/dev/null)
  echo "System Version|os_version|string|${version:+${name:-macOS} $version${build:+ ($build)}}"
- echo "Kernel Version|kernel_version|string|$(uname -sr 2>/dev/null)"
+ # system_profiler runs in the host shell, so uname -sr reports the Linux host.
+ # Report the emulated Mac's Darwin kernel (macOS 14.7 = Darwin 23.6.0, x86_64,
+ # matching kext_info.c's MacBookPro16,1 identity) instead of leaking Linux.
+ kernel_version="Darwin Kernel Version 23.6.0: Mon Jul  1 18:17:41 PDT 2024; root:xnu-10063.141.1~1/RELEASE_X86_64"
+ if [ -n "$RCLOL_KERNEL_VERSION" ]; then kernel_version="$RCLOL_KERNEL_VERSION"; fi
+ echo "Kernel Version|kernel_version|string|$kernel_version"
  echo "Boot Volume|boot_volume|string|Macintosh HD"
  echo "Boot Mode|boot_mode|string|normal_boot"
  echo "Computer Name|local_host_name|string|$(hostname -s 2>/dev/null)"
@@ -237,11 +259,14 @@ overview_text() { # $1 = section title, $2 = overview title; fields on stdin
  echo
 }
 
-interfaces() { # $1 = wired|wireless; physical host interfaces only
+interfaces() { # $1 = wired|wireless; physical host interfaces, named Mac-style (en0, en1, …)
+ # The host's systemd names (enp34s0, wlp58s0) mark Linux; macOS names every
+ # network interface enN. Renumber the physical interfaces in probe order.
+ local n=0 path kind
  for path in "$host"/sys/class/net/*; do
   [ -e "$path/device" ] || continue
   if [ -d "$path/wireless" ] || [ -e "$path/phy80211" ]; then kind=wireless; else kind=wired; fi
-  [ "$kind" = "$1" ] && basename "$path"
+  [ "$kind" = "$1" ] && { echo "en$n"; n=$((n + 1)); }
  done
 }
 
