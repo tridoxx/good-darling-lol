@@ -701,6 +701,15 @@ if [ "${RCLOL_CANONICAL_OVERLAYS:-1}" = 0 ] ||
  dyld_framework_path=${DYLD_FRAMEWORK_PATH:-$guest_path/RuntimeFrameworks}
 fi
 
+# Re-apply the game engine GPU-name patch (Sentry system.gpu.name/driver ->
+# 'AMD Radeon Pro 5500M') whenever the Riot Client reverts it with a game
+# update/repair. Detached so it outlives this launcher's exec into the
+# session-supervisor; idempotent, only writes when the stubs revert to UNKNOWN.
+if [ -x "$runner_dir/repatch-game-gpu.sh" ]; then
+ ( setsid RCLOL_PREFIX="$prefix_dir" "$runner_dir/repatch-game-gpu.sh" 120 \
+     >/tmp/repatch-game-gpu.log 2>&2 & )
+fi
+
 exec python3 "$runner_dir/session-supervisor.py" --prefix "$prefix" \
   --darling "${darling_bin:-darling}" --runtime-at-start "$runtime_at_start" \
   --guest-log "$prefix_dir$guest_path/Library/Logs/Riot Games/Riot Client" \

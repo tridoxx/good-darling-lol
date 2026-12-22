@@ -6,9 +6,10 @@
 #
 # Uso: tools/repatch-game-gpu.sh [intervalo_segundos]  (default 120)
 set -u
-PREFIX="${RCLOL_PREFIX:-/home/tridoxx/.darling}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PREFIX="${RCLOL_PREFIX:-$HOME/.darling}"
 GAME="$PREFIX/Applications/League of Legends.app/Contents/LoL/Game/LeagueofLegends.app/Contents/MacOS/LeagueofLegends"
-PATCH="/home/tridoxx/darling-lol/tools/patch-game-gpu-name.py"
+PATCH="$HERE/patch-game-gpu-name.py"
 INTERVAL="${1:-120}"
 
 # VMA de los dos stubs GPU (gpu.name + gpu.driver) y del string 'UNKNOWN'.
