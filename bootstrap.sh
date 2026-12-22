@@ -65,13 +65,21 @@ else
     warn "configure-darling-platform.py not found, skipping"
 fi
 
-# --- 3. Patch LeagueClient null-write ---
+# --- 3. Patch LeagueClient null-write + game engine GPU name ---
 LC_PATCH="$REPO_DIR/tools/patch-leagueclient-nullwrite.py"
 if [ -f "$LC_PATCH" ]; then
     log "patching LeagueClient null-write crash..."
     python3 "$LC_PATCH" --prefix "$PREFIX"
 else
     warn "patch-leagueclient-nullwrite.py not found, skipping"
+fi
+
+GAME_PATCH="$REPO_DIR/tools/patch-game-gpu-name.py"
+if [ -f "$GAME_PATCH" ]; then
+    log "patching game engine GPU name (Sentry system.gpu.name UNKNOWN -> AMD Radeon Pro 5500M)..."
+    python3 "$GAME_PATCH" --prefix "$PREFIX"
+else
+    warn "patch-game-gpu-name.py not found, skipping"
 fi
 
 # --- 4. Vulkan ICD setup ---
