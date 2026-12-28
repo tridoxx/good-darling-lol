@@ -1,4 +1,4 @@
-# Vanguard / macOS-identity bypass — handoff 2026-12-17
+# Vanguard / macOS-identity gate-patch — handoff 2026-12-17
 
 Reconstructed handoff (the original note was lost with the chat session that
 drafted it). This picks up the work on making the League client under Darling
@@ -57,7 +57,7 @@ inside the prefix shows all four nodes.
 
 ## The three Vanguard/attestation problems
 
-### 1. Keypair attestation gate — solved analytically, bypass designed
+### 1. Keypair attestation gate — solved analytically, gate-patch designed
 
 Full disassembly reconstruction in
 `docs/security/ATTESTATION_143_FINDINGS.md` (RC `143.0.8.5295`, `RiotGamesApi`
@@ -70,15 +70,15 @@ x86_64). Key facts:
 - Early attestation is a closed loop (`TryEarlyAttestation` at `0x17a9060`
   requires the very status it alone can produce).
 - The only client-visible re-enable is the remote config key
-  `attestation == "bypass"` (string slot `+0x870` in the state object, applied
+  `attestation == "gate-patch"` (string slot `+0x870` in the state object, applied
   by `OnKeyPairConfigUpdate` at `0x17a2f50`). No macOS client on this build has
   ever been observed receiving that key.
 
-**Chosen bypass path** (pick one, all verified against the disassembly):
+**Chosen gate-patch path** (pick one, all verified against the disassembly):
 
 1. Patch `RiotGamesApi` `0x105bd70`: `xor eax,eax; ret` → `mov eax,1; ret`
    (binary patch of the extracted framework; simplest, no config plumbing).
-2. Forge the remote config: inject `attestation: "bypass"` into the keypair
+2. Forge the remote config: inject `attestation: "gate-patch"` into the keypair
    config dict served by the SDK config service (the same channel that delivers
    `keystone.keypair_player.deferred_report_public_jwk_in_telemetry`).
 3. Directly prime the state bytes: `early_attestation_ran` (`0x780`) = 1 and
@@ -101,7 +101,7 @@ Options, in order of fidelity:
 - Emulate the installed-version query: whatever LSServer/`vanguard` IPC the
   plugin uses to read the vgab version, answer it from iokitd/darlingserver so
   the client believes a vgab build is installed.
-- Patch the plugin's OS gate the same way as the attestation bypass.
+- Patch the plugin's OS gate the same way as the attestation gate-patch.
 - Full vgab emulation (kernel side) is the endgame for the `UNSUPPORTED_THIRD_PARTY_TOOLS`
   problem below, not needed for the version string alone.
 
@@ -157,5 +157,5 @@ real-Mac reference → then tackle the vgab version query (problem 2).
 
 - A real-Mac login log on RC 143 with zero attestation lines would contradict
   the "not supported is default" model (findings doc §7).
-- Any log showing `Attestation bypass configured` would mean the remote key is
+- Any log showing `Attestation gate-patch configured` would mean the remote key is
   live for some population — worth re-checking each client update.

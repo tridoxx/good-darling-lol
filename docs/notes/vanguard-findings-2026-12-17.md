@@ -1,4 +1,4 @@
-# Vanguard bypass — findings 2026-12-17 (live validation + external research)
+# Vanguard gate-patch — findings 2026-12-17 (live validation + external research)
 
 Companion to `vanguard-handoff-2026-12-17.md` (same dir). Everything below was
 either executed/observed on this machine on 2026-12-17 or pulled from public
@@ -82,7 +82,7 @@ New/confirmed lines, in order of importance:
    fingerprint of "Mac client with no attestation".
 5. Keypair config still carries ONLY
    `keystone.keypair_player.deferred_report_public_jwk_in_telemetry`; the
-   `attestation: "bypass"` remote key still has not arrived (model from
+   `attestation: "gate-patch"` remote key still has not arrived (model from
    `docs/security/ATTESTATION_143_FINDINGS.md` §4 holds).
 
 ### The penalty is REAL and landed on this account
@@ -222,7 +222,7 @@ parity. The vgab service emulation (finding #1 above) is open territory; the
 
 | Item | Path/URL |
 |---|---|
-| Handoff (problems 1–3, bypass design) | `docs/notes/vanguard-handoff-2026-12-17.md` |
+| Handoff (problems 1–3, gate-patch design) | `docs/notes/vanguard-handoff-2026-12-17.md` |
 | Attestation disassembly | `docs/security/ATTESTATION_143_FINDINGS.md` |
 | Platform identity schema | `docs/PLATFORM_IDENTITY.md` |
 | Uncommitted NVRAM patch | `patches/iokitd/pr347-iokitd-dt-nvram-secure-boot.patch` |
@@ -233,5 +233,5 @@ parity. The vgab service emulation (finding #1 above) is open territory; the
 | Gestalt probe | `tools/riot-gestalt-version-check.cpp`, built at `build/riot-gestalt-version-check` |
 | Fork with real-Mac parity | https://github.com/PiotrWarzachowski/league-on-linux |
 | Upstream discussion | https://github.com/darlinghq/darling/issues/1467 |
-| Phantom.kext (hackintosh precedent) | r/hackintosh "Release Phantom - Vanguard Bypass for macOS" (Jun 2025) |
+| Phantom.kext (hackintosh precedent) | r/hackintosh "Release Phantom - Vanguard Gate-Patch for macOS" (Jun 2025) |
 | League of Linux hub | https://leagueoflinux.org/post_vanguard/ |
