@@ -1384,7 +1384,7 @@ create_desktop_entry
                 self.assertTrue((applications / name).is_file(), name)
             game = (applications / 'darling-league-game.desktop').read_text()
             self.assertIn('StartupWMClass=LeagueofLegends', game)
-            self.assertIn('Icon=darling-launcher', game)
+            self.assertIn('Icon=league-game', game)
 
     def test_toolbox_install_forwards_container_and_window_entries(self):
         result, arguments, _ = self.create_entry(inside_toolbox=1, name='my-box', window_entries=1)

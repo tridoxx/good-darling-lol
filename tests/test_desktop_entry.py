@@ -8,11 +8,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / 'tools/desktop-entry.py'
 FLAKE = ROOT / 'flake.nix'
 OLD_SVG = '<svg><linearGradient id="goldGrad"/><path d="M172 108 L242 108"/></svg>'
 IDENTITY_KEYS = ('Name', 'GenericName', 'Comment', 'Icon', 'Keywords', 'Categories', 'StartupWMClass')
+
+# Where the helper looks for each window entry's original artwork inside the
+# Darling prefix (tools/desktop-entry.py PREFIX_ICNS).
+PREFIX_ICNS_PATHS = {
+    'riot-client': 'Users/Shared/Riot Games/Riot Client.app/Contents/Resources/Icon.icns',
+    'league-client': ('Applications/League of Legends.app/Contents/LoL/'
+                      'LeagueClient.app/Contents/Resources/Icon.icns'),
+    'league-game': ('Applications/League of Legends.app/Contents/LoL/'
+                    'League of Legends.app/Contents/Resources/Icon.icns'),
+}
 
 
 def parse_entry(text):
@@ -22,6 +34,12 @@ def parse_entry(text):
             key, value = line.split('=', 1)
             entry[key] = value
     return entry
+
+
+def make_icns(path, size=128, color=(200, 30, 30, 255)):
+    """Write a real .icns the helper's Pillow extraction can read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new('RGBA', (size, size), color).save(path, 'ICNS')
 
 
 class DesktopEntryTests(unittest.TestCase):
@@ -53,7 +71,8 @@ class DesktopEntryTests(unittest.TestCase):
         script = project / 'desktop-entry.py'
         script.write_text(HELPER.read_text()
                           .replace('@PROJECT_ROOT@', str(project))
-                          .replace('@HOST_HOME@', str(self.home)))
+                          .replace('@HOST_HOME@', str(self.home))
+                          .replace('@DPREFIX@', str(self.home / '.darling')))
         return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True,
                               env=self.child_env(), check=False)
 
@@ -229,16 +248,16 @@ class DesktopEntryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         launcher = parse_entry(self.entry().read_text())
         expected = {
-            'darling-league-client.desktop': ('League of Legends', 'LeagueClientUx'),
-            'darling-league-game.desktop': ('League of Legends', 'LeagueofLegends'),
-            'darling-riot-client.desktop': ('Riot Client', 'Riot Client'),
+            'darling-league-client.desktop': ('League of Legends', 'LeagueClientUx', 'league-client'),
+            'darling-league-game.desktop': ('League of Legends', 'LeagueofLegends', 'league-game'),
+            'darling-riot-client.desktop': ('Riot Client', 'Riot Client', 'riot-client'),
         }
-        for file_name, (name, wm_class) in expected.items():
+        for file_name, (name, wm_class, icon) in expected.items():
             path = self.window_entry(file_name)
             entry = parse_entry(path.read_text())
             self.assertEqual(entry['Name'], name)
             self.assertEqual(entry['StartupWMClass'], wm_class)
-            self.assertEqual(entry['Icon'], 'darling-launcher')
+            self.assertEqual(entry['Icon'], icon)
             self.assertEqual(entry['NoDisplay'], 'true')
             self.assertEqual(entry['Exec'], launcher['Exec'])
             self.assertEqual(entry['Path'], launcher['Path'])
@@ -250,6 +269,57 @@ class DesktopEntryTests(unittest.TestCase):
         # Window entries are hidden helpers: never placed on the desktop.
         self.assertEqual(sorted(path.name for path in (self.home / 'Desktop').iterdir()),
                          ['darling-launcher.desktop'])
+
+    def prefix_with_icons(self, entries):
+        """Create a Darling prefix holding real .icns artwork for entries."""
+        prefix = self.home / '.darling'
+        for entry in entries:
+            make_icns(prefix / PREFIX_ICNS_PATHS[entry])
+        return prefix
+
+    def test_window_entries_use_the_original_prefix_icons(self):
+        project = self.project()
+        self.prefix_with_icons(('riot-client', 'league-client', 'league-game'))
+        result = self.install(project, '--window-entries')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        icons_dir = self.home / '.local/share/icons/hicolor/256x256/apps'
+        expected = {
+            'darling-league-client.desktop': 'darling-league-client',
+            'darling-league-game.desktop': 'darling-league-game',
+            'darling-riot-client.desktop': 'darling-riot-client',
+        }
+        for file_name, icon_name in expected.items():
+            entry = parse_entry(self.window_entry(file_name).read_text())
+            self.assertEqual(entry['Icon'], icon_name)
+            png = icons_dir / f'{icon_name}.png'
+            self.assertTrue(png.is_file(), png)
+            self.assertEqual(png.read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
+            with Image.open(png) as image:
+                self.assertEqual(image.size, (256, 256))
+        # The launcher keeps its neutral icon.
+        self.assertEqual(parse_entry(self.entry().read_text())['Icon'], 'darling-launcher')
+
+    def test_window_entries_fall_back_per_entry_without_prefix_icons(self):
+        project = self.project()
+        # The real checkout ships the placeholder artwork the fallback uses.
+        for icon_name in ('league-client', 'league-game'):
+            (project / f'{icon_name}.svg').write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+                f'<rect width="32" height="32" fill="#111"/></svg>')
+        self.prefix_with_icons(('riot-client',))
+        result = self.install(project, '--window-entries')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        icons_dir = self.home / '.local/share/icons/hicolor/256x256/apps'
+        self.assertTrue((icons_dir / 'darling-riot-client.png').is_file())
+        riot = parse_entry(self.window_entry('darling-riot-client.desktop').read_text())
+        self.assertEqual(riot['Icon'], 'darling-riot-client')
+        # Without their .icns the other windows keep the project SVG names.
+        for file_name, icon_name in (('darling-league-client.desktop', 'league-client'),
+                                     ('darling-league-game.desktop', 'league-game')):
+            entry = parse_entry(self.window_entry(file_name).read_text())
+            self.assertEqual(entry['Icon'], icon_name)
+        scalable = self.home / '.local/share/icons/hicolor/scalable/apps'
+        self.assertTrue((scalable / 'league-client.svg').is_file())
 
     def test_window_entries_add_search_aliases_to_the_launcher_only(self):
         project = self.project()
@@ -268,7 +338,8 @@ class DesktopEntryTests(unittest.TestCase):
         script = project / 'desktop-entry.py'
         script.write_text(HELPER.read_text()
                           .replace('@PROJECT_ROOT@', str(project))
-                          .replace('@HOST_HOME@', str(self.home)))
+                          .replace('@HOST_HOME@', str(self.home))
+                          .replace('@DPREFIX@', str(self.home / '.darling')))
         result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True,
                                 env=self.child_env(DARLING_LOL_WINDOW_ENTRIES='1'), check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -506,7 +577,8 @@ class DesktopEntryTests(unittest.TestCase):
         if not script.exists():
             script.write_text(HELPER.read_text()
                               .replace('@PROJECT_ROOT@', str(project))
-                              .replace('@HOST_HOME@', str(self.home)))
+                              .replace('@HOST_HOME@', str(self.home))
+                              .replace('@DPREFIX@', str(self.home / '.darling')))
         return script
 
     def test_remove_takes_only_owned_files(self):

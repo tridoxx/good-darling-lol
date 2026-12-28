@@ -35,15 +35,41 @@ LEGACY_SVG_MARKERS = ('id="goldGrad"', 'M172 108 L242 108')
 # LeagueofLegends class, so it gets an entry too.  They carry third-party
 # product names, so they are never created unless the user asks, and the
 # default launcher stays neutral.  Each tuple is (file name, display name,
-# WM_CLASS).
+# WM_CLASS, icon name); the icons are this project's own artwork.
 GAME_ENTRY_NAME = "darling-league-game.desktop"
 GAME_ENTRY_MARKER = "X-Darling-LoL-WindowEntry=game"
 WINDOW_ENTRIES = (
-    ("darling-league-client.desktop", "League of Legends", "LeagueClientUx"),
-    (GAME_ENTRY_NAME, "League of Legends", "LeagueofLegends"),
-    ("darling-riot-client.desktop", "Riot Client", "Riot Client"),
+    ("darling-league-client.desktop", "League of Legends", "LeagueClientUx", "league-client"),
+    (GAME_ENTRY_NAME, "League of Legends", "LeagueofLegends", "league-game"),
+    ("darling-riot-client.desktop", "Riot Client", "Riot Client", "riot-client"),
 )
 WINDOW_ENTRY_KEYWORDS = "LoL;League;League of Legends;Riot;"
+
+# The Darling prefix, rendered by scripts/configure.py.  The window entries
+# extract the original client artwork from here when it is present.
+DPREFIX = Path("@DPREFIX@")
+
+# Original client artwork inside the prefix, extracted to PNG theme icons so
+# each window entry shows the real Riot/League art instead of this project's
+# placeholder SVGs.  The first existing candidate wins; a glob is allowed for
+# directories whose file name varies.
+PREFIX_ICNS = {
+    "riot-client": (
+        "Users/Shared/Riot Games/Riot Client.app/Contents/Resources/Icon.icns",
+    ),
+    "league-client": (
+        "Applications/League of Legends.app/Contents/LoL/"
+        "LeagueClient.app/Contents/Resources/Icon.icns",
+    ),
+    "league-game": (
+        "Applications/League of Legends.app/Contents/LoL/"
+        "League of Legends.app/Contents/Resources/Icon.icns",
+        "Applications/League of Legends.app/Contents/LoL/"
+        "Game/LeagueofLegends.app/Contents/Resources/*.icns",
+        "Applications/League of Legends.app/Contents/Resources/Icon.icns",
+    ),
+}
+PREFIX_ICON_SIZE = 256
 
 # Characters that force Exec quoting, per the Desktop Entry specification.
 EXEC_RESERVED = set(' \t\n"\'\\><~|&;$*?#()`')
@@ -259,6 +285,56 @@ def shortcut_directories() -> list[Path]:
     return directories
 
 
+def find_prefix_icns(prefix: Path, entry_icon: str):
+    """Return the first original .icns the prefix holds for one window entry."""
+    for pattern in PREFIX_ICNS.get(entry_icon, ()):
+        if "*" in pattern:
+            matches = sorted(prefix.glob(pattern))
+            if matches:
+                return matches[0]
+            continue
+        candidate = prefix / pattern
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def extract_prefix_icons(prefix: Path, icons_base: Path) -> dict:
+    """Convert the prefix's original client icons into PNG theme icons.
+
+    Returns {entry icon name: theme icon name} for every entry whose .icns
+    was converted.  A missing prefix, a missing .icns or a missing Pillow
+    simply leaves this project's placeholder SVG artwork in place.
+    """
+    extracted: dict = {}
+    if not prefix.is_dir():
+        return extracted
+    try:
+        from PIL import Image
+    except ImportError:
+        return extracted
+    target_dir = (icons_base / "hicolor" / f"{PREFIX_ICON_SIZE}x{PREFIX_ICON_SIZE}"
+                  / "apps")
+    for entry_icon in PREFIX_ICNS:
+        icns = find_prefix_icns(prefix, entry_icon)
+        if icns is None:
+            continue
+        target = target_dir / f"darling-{entry_icon}.png"
+        try:
+            with Image.open(icns) as image:
+                image = image.convert("RGBA")
+                if image.size != (PREFIX_ICON_SIZE, PREFIX_ICON_SIZE):
+                    image = image.resize((PREFIX_ICON_SIZE, PREFIX_ICON_SIZE),
+                                         Image.Resampling.LANCZOS)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                image.save(target, "PNG")
+        except (OSError, ValueError) as error:
+            print(f"warning: could not extract {icns}: {error}", file=sys.stderr)
+            continue
+        extracted[entry_icon] = f"darling-{entry_icon}"
+    return extracted
+
+
 def main(toolbox: str | None = None, window_entries: bool = False,
          name: str = "Darling Launcher", env=(), icon: str | None = None,
          distrobox: str | None = None):
@@ -276,10 +352,21 @@ def main(toolbox: str | None = None, window_entries: bool = False,
     if not source_svg.is_file() or not source_png.is_file():
         raise SystemExit("launcher icon is missing: expected darling-lol.svg and darling-lol.png")
 
-    # Install the project's original icon under a neutral name.  Do not extract
-    # or install an icon from the game/client installation.
+    # Install the project's original icon under a neutral name.  The window
+    # entries additionally extract the real client artwork from the prefix
+    # below when it is present.
     shutil.copyfile(source_svg, scalable_dir / "darling-launcher.svg")
     shutil.copyfile(source_png, png_dir / "darling-launcher.png")
+    # The window entries get their own artwork so each client window is told
+    # apart in the shell: client shield, crossed swords and the Riot hexagon.
+    # They are the fallback for windows whose original .icns is missing.
+    for entry_icon in (entry[3] for entry in WINDOW_ENTRIES):
+        source = PROJECT_ROOT / f"{entry_icon}.svg"
+        if source.is_file():
+            shutil.copyfile(source, scalable_dir / f"{entry_icon}.svg")
+    # Original client icons from the Darling prefix, converted to PNG theme
+    # icons; entries whose .icns is absent keep the SVG names above.
+    prefix_icons = extract_prefix_icons(DPREFIX, icons_base)
 
     # Remove artifacts created by older versions of this helper.  Only files
     # proven to be ours are deleted: an entry that pointed at this checkout's
@@ -354,7 +441,7 @@ StartupNotify=false
     # the desktop: they only let the shell name and icon the client windows.
     # Without the opt-in, remove only entries owned by this checkout.
     window_write_failed = False
-    for file_name, display_name, wm_class in WINDOW_ENTRIES:
+    for file_name, display_name, wm_class, entry_icon in WINDOW_ENTRIES:
         window_file = apps_base / file_name
         if not window_entries:
             if remove_legacy_entry(window_file):
@@ -365,6 +452,12 @@ StartupNotify=false
                   "project; leaving it untouched.", file=sys.stderr)
             continue
         marker = f"{GAME_ENTRY_MARKER}\n" if file_name == GAME_ENTRY_NAME else ""
+        # A custom icon overrides everything; otherwise a window whose
+        # original artwork was extracted from the prefix uses it, and the
+        # rest keep this project's per-window icon so the client, the game
+        # and the Riot Client are told apart in the shell.
+        entry_icon_value = (icon_value if icon
+                            else prefix_icons.get(entry_icon, entry_icon))
         try:
             # Replace an owned link itself.
             if window_file.is_symlink():
@@ -377,7 +470,7 @@ GenericName=Game
 Comment=Window entry for the client started by the Darling Launcher
 Exec={exec_cmd}
 Path={project_path}
-Icon={icon_value}
+Icon={entry_icon_value}
 Terminal=false
 NoDisplay=true
 Categories=Game;
@@ -446,7 +539,7 @@ def remove(remove_url_handler: bool = False) -> None:
     targets = [("application launcher", apps_base / "darling-launcher.desktop")]
     for directory in shortcut_directories():
         targets.append(("desktop shortcut", directory / "darling-launcher.desktop"))
-    for file_name, _display_name, _wm_class in WINDOW_ENTRIES:
+    for file_name, _display_name, _wm_class, _entry_icon in WINDOW_ENTRIES:
         targets.append(("window entry", apps_base / file_name))
     if remove_url_handler:
         targets.append(("link handler", apps_base / "darling-url-handler.desktop"))
