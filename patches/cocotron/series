@@ -53,3 +53,4 @@ pr419-window-icon-png-icns.patch
 pr423-window-icon-review.patch
 fix-fontconfig-pattern-cache-442.patch
 fix-titled-cef-surface-skip-and-opaque.patch
+fix-x11-window-move-and-position-hints.patch

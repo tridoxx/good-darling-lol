@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: darling-lol <dev@darling-lol>
+Date: Mon, 28 Dec 2026 11:11:00 -0500
+Subject: [PATCH] X11Window: implement _NET_WM_MOVERESIZE interactive move and set PPosition in WM_NORMAL_HINTS
+
+---
+ AppKit/X11.backend/X11Window.m | 47 ++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/AppKit/X11.backend/X11Window.m b/AppKit/X11.backend/X11Window.m
+--- a/AppKit/X11.backend/X11Window.m
++++ b/AppKit/X11.backend/X11Window.m
+@@ -1150,14 +1150,19 @@
+     // Nonresizable windows can be created at 1x1 and enlarged before display.
+     // Mutter checks XMoveResizeWindow against the current WM_NORMAL_HINTS, so
+     // fixed min/max hints must carry the new size before the request is sent.
+-    if (!(_styleMask & NSWindowStyleMaskResizable)) {
+-        if (!X11IsLeagueGameWindow(_display, _window, _delegate)) {
+-            XSizeHints hints = {0};
+-            hints.flags = PMinSize | PMaxSize;
+-            hints.min_width = hints.max_width = frame.size.width;
+-            hints.min_height = hints.max_height = frame.size.height;
+-            XSetWMSizeHints(_display, _window, &hints, XA_WM_NORMAL_HINTS);
+-        }
++    // Always include PPosition so EWMH window managers honour the requested
++    // coordinates instead of auto-placing frameless windows near the top edge.
++    XSizeHints hints = {0};
++    hints.flags = PPosition;
++    hints.x = (int) frame.origin.x;
++    hints.y = (int) frame.origin.y;
++    if (!(_styleMask & NSWindowStyleMaskResizable) &&
++        !X11IsLeagueGameWindow(_display, _window, _delegate)) {
++        hints.flags |= PMinSize | PMaxSize;
++        hints.min_width = hints.max_width = frame.size.width;
++        hints.min_height = hints.max_height = frame.size.height;
+     }
++    XSetWMSizeHints(_display, _window, &hints, XA_WM_NORMAL_HINTS);
+     XMoveResizeWindow(_display, _window, frame.origin.x, frame.origin.y,
+                       frame.size.width, frame.size.height);
+     [self invalidateContextWithNewSize: frame.size];
+@@ -1178,6 +1183,34 @@
+  * CGWindow base class raises an abstract-invocation exception, which aborted
+  * the whole LeagueClientUx process. Ask the window manager to mark the window
+  * as demanding attention instead. */
++- (BOOL) startInteractiveMove {
++    if (_display == NULL || _window == 0 || !_mapped)
++        return NO;
++    Window rootRet = None, childRet = None;
++    int rootX = 0, rootY = 0, winX = 0, winY = 0;
++    unsigned int mask = 0;
++    if (!XQueryPointer(_display, DefaultRootWindow(_display), &rootRet, &childRet,
++                       &rootX, &rootY, &winX, &winY, &mask))
++        return NO;
++    XUngrabPointer(_display, CurrentTime);
++    XClientMessageEvent event = {0};
++    event.type = ClientMessage;
++    event.window = _window;
++    event.message_type = XInternAtom(_display, "_NET_WM_MOVERESIZE", False);
++    event.format = 32;
++    event.data.l[0] = rootX;
++    event.data.l[1] = rootY;
++    event.data.l[2] = 8; /* _NET_WM_MOVERESIZE_MOVE */
++    event.data.l[3] = Button1;
++    event.data.l[4] = 1; /* normal application source */
++    XSendEvent(_display, DefaultRootWindow(_display), False,
++               SubstructureNotifyMask | SubstructureRedirectMask,
++               (XEvent *) &event);
++    XFlush(_display);
++    return YES;
++}
++
+ - (void) flashWindow {
+     XClientMessageEvent event = {0};
+     event.type = ClientMessage;
+-- 
+2.43.0
