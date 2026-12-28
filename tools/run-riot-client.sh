@@ -250,6 +250,47 @@ fi
 # The bundled downloader rejects IPv6 CONNECT_TO addresses. Only Riot CDN
 # AAAA lookups are suppressed; set this to 0 to retain the upstream resolver.
 export RCLOL_CDN_IPV4_ONLY="${RCLOL_CDN_IPV4_ONLY:-1}"
+# Host mixer name for the guest audio streams Darling opens. One darlingserver
+# serves the whole prefix, so the Riot Client and the game share a single entry;
+# the CoreAudio Pulse backend reads this when it creates the context.
+export RCLOL_AUDIO_APP_NAME="${RCLOL_AUDIO_APP_NAME:-League of Legends (Darling)}"
+# Opt-in Vanguard log dump: every Vanguard source lands in its own file under
+# RCLOL_VANGUARD_LOG_DIR (riot-client-vanguard.log, league-client-vanguard.log,
+# tray.log, ...); RCLOL_VANGUARD_LOGS=1 without an explicit directory picks
+# build/vanguard-logs/<timestamp> in this checkout.
+vanguard_log_dir=
+if [ -n "${RCLOL_VANGUARD_LOG_DIR:-}" ] || [ "${RCLOL_VANGUARD_LOGS:-0}" = 1 ]; then
+ vanguard_log_dir=${RCLOL_VANGUARD_LOG_DIR:-@PROJECT_ROOT@/build/vanguard-logs/$(date +%Y%m%d-%H%M%S)}
+ mkdir -p "$vanguard_log_dir" 2>/dev/null || vanguard_log_dir=
+ [ -z "$vanguard_log_dir" ] || export RCLOL_VANGUARD_LOG_DIR="$vanguard_log_dir"
+fi
+# Opt-in Vanguard status tray (StatusNotifierItem over the session bus); it only
+# reads /proc to see whether the guest's Vanguard daemon is running. With a log
+# directory active its output goes to tray.log instead of /dev/null.
+if [ "${RCLOL_VANGUARD_TRAY:-0}" = 1 ] && [ -f "$runner_dir/vanguard-tray.py" ]; then
+ # The tray needs dbus-python and PyGObject; the session's default python3 may
+ # be a venv without them, so prefer an interpreter that has both.
+ vanguard_tray_python=
+ for vanguard_candidate in python3 /usr/bin/python3; do
+  command -v "$vanguard_candidate" >/dev/null 2>&1 || continue
+  if "$vanguard_candidate" -c 'import dbus, gi' >/dev/null 2>&1; then
+   vanguard_tray_python=$vanguard_candidate
+   break
+  fi
+ done
+ : "${vanguard_tray_python:=python3}"
+ if [ -n "$vanguard_log_dir" ]; then
+  ( setsid "$vanguard_tray_python" "$runner_dir/vanguard-tray.py" >>"$vanguard_log_dir/tray.log" 2>&1 & )
+ else
+  ( setsid "$vanguard_tray_python" "$runner_dir/vanguard-tray.py" >/dev/null 2>&1 & )
+ fi
+fi
+# Detached dumper: refreshes each Vanguard source file until this launcher (the
+# session supervisor after the exec below) exits. Read-only; it never signals.
+if [ -n "$vanguard_log_dir" ] && [ -f "$runner_dir/vanguard-log-dump.py" ]; then
+ ( setsid python3 "$runner_dir/vanguard-log-dump.py" --prefix "$prefix_dir" \
+   --out "$vanguard_log_dir" --watch-pid "$$" >/dev/null 2>&1 & )
+fi
 # --- NVIDIA Vulkan ICD pin, before any helper can start Darling ---
 # Guest services started by ensure-darling-root-certificates.py inherit this environment.
 # When NVIDIA is the only active DRM GPU and Mesa's software ICD (lvp_icd) is
@@ -723,7 +764,7 @@ fi
 # update/repair. Detached so it outlives this launcher's exec into the
 # session-supervisor; idempotent, only writes when the stubs revert to UNKNOWN.
 if [ -x "$runner_dir/repatch-game-gpu.sh" ]; then
- ( setsid RCLOL_PREFIX="$prefix_dir" "$runner_dir/repatch-game-gpu.sh" 120 \
+ ( setsid env RCLOL_PREFIX="$prefix_dir" "$runner_dir/repatch-game-gpu.sh" 120 \
      >/tmp/repatch-game-gpu.log 2>&2 & )
 fi
 

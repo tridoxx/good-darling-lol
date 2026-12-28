@@ -51,9 +51,11 @@ MITM_PID=""
 if command -v mitmdump >/dev/null; then
   echo "[*] starting mitmdump on :9000 (capture: clientconfig.rpg.riotgames.com, riotgames CDNs, ekg, datadog, sentry)..."
   mitmdump --mode regular \
+    --listen-port 9000 \
     --set ssl_insecure=true \
     -s "$REPO/tools/telemetry-capture.py" \
     --set flow_detail=1 \
+    -w "$OUT/mitm/flows.log" \
     > "$OUT/mitm/mitmdump.log" 2>&1 &
   MITM_PID=$!
   sleep 3
@@ -66,12 +68,20 @@ export HTTPS_PROXY="http://127.0.0.1:9000"
 export HTTP_PROXY="http://127.0.0.1:9000"
 
 # run-riot-client.sh spawns mldr -> RC. Trace the whole tree.
+# A non-root ptracer makes the kernel drop the setuid-root elevation on
+# execve("/usr/local/bin/darling"), so trace through sudo when unprivileged.
 STRACE_LOG="$OUT/trace/strace-rc.log"
+LAUNCHER="$REPO/build/runtime/tools/run-riot-client.sh"
+[ -f "$LAUNCHER" ] || LAUNCHER="$REPO/tools/run-riot-client.sh"
+STRACE_CMD=(strace)
+if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+  STRACE_CMD=(sudo -A strace)
+fi
 (
   cd "$REPO"
-  strace -f -yy -s 512 -e trace=file,network,process,memory \
+  "${STRACE_CMD[@]}" -f -yy -s 512 -e trace=file,network,process,memory \
     -o "$STRACE_LOG" \
-    bash tools/run-riot-client.sh "${@:2}"
+    bash "$LAUNCHER" "${@:2}"
 ) > "$OUT/trace/rc-stdout.log" 2>&1 &
 RC_PID=$!
 echo "[*] RC launcher pid=$RC_PID. Log in, reach the client, wait for Vanguard install prompt."
@@ -146,7 +156,7 @@ fi
   cat "$OUT/lcu/-lol-vanguard-v1-session.json" 2>/dev/null
   echo
   echo "## strace: vanguard/vgab/vgc touches"
-  grep -i -E 'vanguard|vgab|vgc|vgk' "$STRACE_LOG" 2>/dev/null | head -60
+  grep -i -E 'vanguard|vgab|vgc|vgk|mvg|xpc|kext|Unimplemented' "$STRACE_LOG" 2>/dev/null | head -60
   echo
   echo "## mitm: clientconfig/vanguard URLs"
   cat "$OUT/mitm/clientconfig-vanguard-lines.txt" 2>/dev/null | head -30

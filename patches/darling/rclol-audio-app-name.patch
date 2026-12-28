@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: tridoxx <tridoxx@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 01:26:52 -0500
+Subject: coreaudio: label the host mixer stream via RCLOL_AUDIO_APP_NAME
+
+The PulseAudio context Darling opens for guest audio is hardcoded as
+'Darling CoreAudio' in the host volume mixer. One darlingserver serves
+the whole prefix, so client and game share a single entry; let the
+launcher name it after the game instead, with RCLOL_AUDIO_APP_ID for
+the application id. Defaults are unchanged.
+
+
+diff --git a/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp b/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp
+index c43382686eeda20aa949d85342cb8450a087d217..0f8cad7b1e895b4f0e2f0871499d98ba17760ea9 100644
+--- a/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp
++++ b/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp
+@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #include <thread>
+ #include <condition_variable>
+ #include <chrono>
++#include <stdlib.h>
+ 
+ AudioHardwareImplPA::AudioHardwareImplPA(AudioObjectID myId, const char* paRole)
+ : AudioHardwareImpl(myId), m_paRole(paRole)
+@@ -177,11 +178,19 @@ void AudioHardwareImplPA::getPAContext(void (^cb)(pa_context*)) {
+     std::unique_lock<std::mutex> creationLock(creationMutex);
+     if(!m_context) {
+         pa_proplist* properties=pa_proplist_new();
+-        pa_proplist_sets(properties,PA_PROP_APPLICATION_NAME,"Darling CoreAudio");
+-        pa_proplist_sets(properties,PA_PROP_APPLICATION_ID,"org.darlinghq.coreaudio");
++        // The host mixer shows this name for every guest audio stream Darling
++        // opens. One darlingserver serves the whole prefix, so client and game
++        // share a single entry; RCLOL_AUDIO_APP_NAME lets the launcher label it
++        // with the game instead of the generic "Darling CoreAudio".
++        const char* app_name_env=getenv("RCLOL_AUDIO_APP_NAME");
++        const char* app_name=app_name_env&&*app_name_env?app_name_env:"Darling CoreAudio";
++        const char* app_id_env=getenv("RCLOL_AUDIO_APP_ID");
++        const char* app_id=app_id_env&&*app_id_env?app_id_env:"org.darlinghq.coreaudio";
++        pa_proplist_sets(properties,PA_PROP_APPLICATION_NAME,app_name);
++        pa_proplist_sets(properties,PA_PROP_APPLICATION_ID,app_id);
+         if(m_paRole) pa_proplist_sets(properties,PA_PROP_MEDIA_ROLE,m_paRole);
+         m_loop.reset(new PADispatchMainLoop);
+-        m_context=pa_context_new_with_proplist(m_loop->getAPI(),"Darling CoreAudio",properties);
++        m_context=pa_context_new_with_proplist(m_loop->getAPI(),app_name,properties);
+         pa_proplist_free(properties);
+         if(!m_context) { cb(nullptr);return; }
+         PAContextReady ready;

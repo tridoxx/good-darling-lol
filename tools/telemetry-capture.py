@@ -14,21 +14,24 @@ Phase R use (after iokitd rebuild + VGAB session/version patches are live):
     export SSLKEYLOGFILE=/var/tmp/darling-lol/sslkey.log
     mitmdump --listen-port 9000 --mode regular -s tools/telemetry-capture.py \
         --set ssl_insecure=true \
-        --flow-detail 0 \
+        --set flow_detail=2 \
         > /var/tmp/darling-lol/mitm.log 2>&1 &
     # then in the guest env (exec-guest rewrite or run-riot-client export):
     export HTTPS_PROXY=http://127.0.0.1:9000 HTTP_PROXY=http://127.0.0.1:9000
 
-The addon below writes every request/response whose host matches a telemetry endpoint
-to build/telemetry-capture/<run>/ as individual JSON files (body) + a manifest line.
+The addon below writes every request/response (ALL hosts, not just telemetry) to
+build/telemetry-capture/<run>/ as individual JSON files (body) + a manifest line.
+TLS failures, request headers, HTTP codes, and full URLs/queries are captured.
+Secrets/tokens are redacted before writing.
 """
 import json
 import os
+import re
 import time
 from mitmproxy import ctx, http
 
-# Hosts whose traffic we care about. EKG is Riot's main telemetry pipeline;
-# datadog/sentry carry the crash + RUM events that fingerprint the Mac.
+# Capture ALL hosts, not just telemetry. TELEMETRY_HOSTS is kept for reference/filtering
+# but the addon now logs everything.
 TELEMETRY_HOSTS = (
     "ekg.riotgames.com",
     "data.riotgames.com",
@@ -41,6 +44,9 @@ TELEMETRY_HOSTS = (
     "o4.ingest.sentry.io",
     "browser-intake-datadoghq.com",
     "riotgames.com",
+    "riotcdn.net",
+    "sieve.rocks",
+    "auth.riotgames.com",
 )
 
 OUT_DIR = os.environ.get(
@@ -48,41 +54,101 @@ OUT_DIR = os.environ.get(
     os.path.expanduser("~/darling-lol/build/telemetry-capture/phase-r"),
 )
 
+# Redact secrets/tokens before writing. Match common patterns: Bearer, token=*** key=***
+REDACT_PATTERNS = [
+    (re.compile(r'(Bearer\s+)[A-Za-z0-9\-._~+/]+={0,2}', re.I), r'\1[REDACTED]'),
+    (re.compile(r'(token=)[A-Za-z0-9\-._~+/]+={0,2}', re.I), r'\1[REDACTED]'),
+    (re.compile(r'(key=)[A-Za-z0-9\-._~+/]+={0,2}', re.I), r'\1[REDACTED]'),
+    (re.compile(r'(password=)[^\s&]+', re.I), r'\1[REDACTED]'),
+    (re.compile(r'(Authorization:\s*)[^\r\n]+', re.I), r'\1[REDACTED]'),
+    (re.compile(r'(X-Api-Key:\s*)[^\r\n]+', re.I), r'\1[REDACTED]'),
+]
+
+
+def _redact(text):
+    """Apply redaction patterns to text."""
+    if not text:
+        return text
+    for pattern, replacement in REDACT_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
 
 def _slug(host):
     return host.replace(":", "_").replace("/", "_")
 
 
-def _write(kind, flow):
+def _write(kind, flow, error=None):
     os.makedirs(OUT_DIR, exist_ok=True)
     ts = time.strftime("%Y%m%dT%H%M%S")
-    req = flow.request
-    host = req.host or "?"
-    path = req.path or "/"
+    req = getattr(flow, "request", None)
+    host = (req.host if req else None) or "?"
+    path = (req.path if req else None) or "/"
     name = f"{ts}_{kind}_{_slug(host)}{path.replace('/', '_')[:80]}.json"
     rec = {
         "ts": ts,
         "kind": kind,
-        "method": req.method,
+        "method": req.method if req else "",
         "host": host,
         "path": path,
-        "req_headers": dict(req.headers),
-        "req_body": req.get_text(strict=False)[:200000],
+        "url": str(req.url) if req else "",
+        "req_headers": {k: _redact(v) for k, v in req.headers.items()} if req else {},
+        "req_body": _redact(req.get_text(strict=False)[:200000]) if req else "",
     }
-    if flow.response is not None:
-        rec["status"] = flow.response.status_code
-        rec["resp_headers"] = dict(flow.response.headers)
-        rec["resp_body"] = flow.response.get_text(strict=False)[:200000]
+    resp = getattr(flow, "response", None)
+    if resp is not None:
+        rec["status"] = resp.status_code
+        rec["resp_headers"] = {k: _redact(v) for k, v in resp.headers.items()}
+        rec["resp_body"] = _redact(resp.get_text(strict=False)[:200000])
+    if error:
+        rec["error"] = str(error)
+    if getattr(flow, "error", None):
+        rec["tls_error"] = str(flow.error)
     with open(os.path.join(OUT_DIR, name), "w") as f:
         json.dump(rec, f, indent=2)
     ctx.log.info(f"[capture] {kind} {host}{path} -> {name}")
 
 
 class Capture:
+    def request(self, flow):
+        """Log every request (ALL hosts)."""
+        _write("request", flow)
+
     def response(self, flow):
-        host = (flow.request.host or "").lower()
-        if any(h in host for h in TELEMETRY_HOSTS):
-            _write("http", flow)
+        """Log every response (ALL hosts), including HTTP codes and bodies."""
+        _write("response", flow)
+
+    def error(self, flow):
+        """Log TLS/connection errors (tls_failed_client, cert failures, etc.)."""
+        _write("error", flow, error=getattr(flow, "error", None))
+
+    def tls_failed_client(self, data):
+        """Log client-side TLS failures explicitly.
+
+        mitmproxy >= 10 passes a ``tls.TlsData`` here (not a Flow): it has
+        ``conn`` (a Connection with sni/peername/error/tls_version) but no
+        ``request``/``response``. Handle both shapes defensively.
+        """
+        conn = getattr(data, "conn", None)
+        if conn is None or not hasattr(conn, "peername"):
+            # Unexpected shape: fall back to the generic writer.
+            _write("tls_failed_client", data, error=getattr(data, "error", None))
+            return
+        os.makedirs(OUT_DIR, exist_ok=True)
+        ts = time.strftime("%Y%m%dT%H%M%S")
+        host = getattr(conn, "sni", None) or str(getattr(conn, "peername", "?"))
+        rec = {
+            "ts": ts,
+            "kind": "tls_failed_client",
+            "host": host,
+            "peername": str(getattr(conn, "peername", "")),
+            "tls_version": str(getattr(conn, "tls_version", "")),
+            "error": str(getattr(conn, "error", None) or getattr(data, "error", "")),
+        }
+        name = f"{ts}_tls_failed_client_{_slug(host)}.json"
+        with open(os.path.join(OUT_DIR, name), "w") as f:
+            json.dump(rec, f, indent=2)
+        ctx.log.info(f"[capture] tls_failed_client {host} -> {name}")
 
 
 addons = [Capture()]
