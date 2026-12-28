@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: darling-lol <dev@darling-lol>
+Date: Mon, 28 Dec 2026 10:43:00 -0500
+Subject: [PATCH] QuartzCore/X11: match titled CEF content IOSurface and keep titled windows opaque
+
+---
+ AppKit/X11.backend/X11Window.m |  1 +
+ QuartzCore/CALayerContext.m    | 13 ++++++++++---
+ 2 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/AppKit/X11.backend/X11Window.m b/AppKit/X11.backend/X11Window.m
+--- a/AppKit/X11.backend/X11Window.m
++++ b/AppKit/X11.backend/X11Window.m
+@@ -483,6 +483,7 @@
+ // non-opaque on an opaque background, and a 32-bit parent costs Xwayland a copy of its GL child.
+ - (BOOL) isTranslucent {
+     if ([_delegate isOpaque] ||
++        (_styleMask & NSTitledWindowMask) ||
+         X11IsLeagueGameWindow(_display, None, _delegate))
+         return NO;
+     NSColor *background = [_delegate backgroundColor];
+diff --git a/QuartzCore/CALayerContext.m b/QuartzCore/CALayerContext.m
+--- a/QuartzCore/CALayerContext.m
++++ b/QuartzCore/CALayerContext.m
+@@ -46,9 +46,16 @@ static BOOL hasFullWindowSurface(CALayer *layer,CGSize size) {
+     if(getenv("DARLING_CA_LOCAL_RENDER_TRACE") && contents &&
+        CFGetTypeID((CFTypeRef)contents)==IOSurfaceGetTypeID() && traces++<24)
+         fprintf(stderr,"CA_LOCAL_SURFACE frame=%.0fx%.0f surface=%zux%zu\n",size.width,size.height,IOSurfaceGetWidth((IOSurfaceRef)contents),IOSurfaceGetHeight((IOSurfaceRef)contents));
+-    if(contents && CFGetTypeID((CFTypeRef)contents)==IOSurfaceGetTypeID() &&
+-       IOSurfaceGetWidth((IOSurfaceRef)contents)==(size_t)size.width &&
+-       IOSurfaceGetHeight((IOSurfaceRef)contents)==(size_t)size.height)return YES;
++    if(contents && CFGetTypeID((CFTypeRef)contents)==IOSurfaceGetTypeID()) {
++        size_t sw = IOSurfaceGetWidth((IOSurfaceRef)contents);
++        size_t sh = IOSurfaceGetHeight((IOSurfaceRef)contents);
++        size_t fw = (size_t)size.width;
++        size_t fh = (size_t)size.height;
++        /* Titled CEF windows (e.g. LeagueClientUx) have a 24px titlebar so the
++         * backing IOSurface matches the content area rather than the outer frame. */
++        if(sw == fw && (sh == fh || (fh > 64 && sh < fh && fh - sh <= 40)))
++            return YES;
++    }
+     for(CALayer *child in layer.sublayers)
+         if(hasFullWindowSurface(child,size))return YES;
+     return NO;
+-- 
+2.43.0

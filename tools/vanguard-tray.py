@@ -20,6 +20,7 @@ while GLib.Variant serializes the whole layout without errors.
 """
 import os
 import sys
+import tempfile
 
 # Vanguard processes: exact comm/cmdline basenames of the user daemon and its
 # helpers, plus path fragments of the framework the macOS daemon loads.
@@ -47,6 +48,8 @@ INTROSPECTION = """<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Intro
     <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
     <property name="Menu" type="o" access="read"/>
     <property name="ItemIsMenu" type="b" access="read"/>
+    <signal name="NewIcon"/>
+    <signal name="NewToolTip"/>
   </interface>
   <interface name="org.freedesktop.DBus.Properties">
     <method name="Get">
@@ -110,6 +113,10 @@ MENU_INTROSPECTION = """<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object 
       <arg type="u" name="revision"/>
       <arg type="i" name="parent"/>
     </signal>
+    <signal name="ItemsPropertiesUpdated">
+      <arg type="a(ia{sv})" name="updatedProps"/>
+      <arg type="a(ias)" name="removedProps"/>
+    </signal>
   </interface>
   <interface name="org.freedesktop.DBus.Introspectable">
     <method name="Introspect">
@@ -161,24 +168,62 @@ def find_vanguard(proot="/proc"):
     return found
 
 
-def tray_values(active):
+RUNNING_ICON = "vanguard-running"
+STOPPED_ICON = "vanguard-stopped"
+
+_SHIELD_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.7 8 11.3 4.6-1.6 8-6.2 8-11.3V5.5L12 2z" fill="{fill}" stroke="#0f172a" stroke-width="1.2"/>
+  {glyph}
+</svg>
+"""
+
+_RUNNING_GLYPH = '<path d="M9 12.2l2 2 4.2-4.4" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
+_STOPPED_GLYPH = '<circle cx="12" cy="12" r="2.6" fill="#ffffff"/>'
+
+
+def ensure_icon_theme_dir(base_dir=None):
+    """Write green (running) and red (stopped) shield SVGs and return their dir."""
+    root = base_dir or os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    icon_dir = os.path.join(root, "darling-vanguard-icons")
+    os.makedirs(icon_dir, exist_ok=True)
+    specs = (
+        (RUNNING_ICON, "#22c55e", _RUNNING_GLYPH),
+        (STOPPED_ICON, "#ef4444", _STOPPED_GLYPH),
+    )
+    for name, fill, glyph in specs:
+        path = os.path.join(icon_dir, f"{name}.svg")
+        svg = _SHIELD_SVG.format(fill=fill, glyph=glyph)
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(svg)
+        except OSError:
+            pass
+    return icon_dir
+
+
+def tray_values(active, icon_theme_path=""):
     """Plain values for the StatusNotifierItem.
 
     Status is always "Active": AppIndicator shells (ubuntu-appindicators) hide
     Passive items entirely, which would defeat the point of the tray.  The
-    active/idle state is carried by IconName and the tooltip instead.
+    active/idle state is carried by the red/green shield IconName and tooltip.
     """
+    tooltip = (
+        "Vanguard daemon running"
+        if active
+        else "Vanguard is not running (will start when the League client launches)"
+    )
     return {
         "Category": "ApplicationStatus",
         "Id": "vanguard",
         "Title": "Vanguard (Darling)",
         "Status": "Active",
         "WindowId": 0,
-        "IconName": "security-high-symbolic" if active else "security-low-symbolic",
-        "IconThemePath": "",
+        "IconName": RUNNING_ICON if active else STOPPED_ICON,
+        "IconThemePath": icon_theme_path,
         "ToolTipTitle": "Vanguard",
         "ToolTipIcon": "",
-        "ToolTipStatus": "Vanguard daemon " + ("running" if active else "not running"),
+        "ToolTipStatus": tooltip,
         # The item carries a com.canonical.dbusmenu object at /StatusNotifierMenu,
         # so a click opens that menu instead of activating the icon.
         "ItemIsMenu": True,
@@ -202,7 +247,11 @@ def menu_items(active):
     Item 1 is a disabled title row; item 2 is the live status, enabled so the
     shell renders it as a clickable info row.
     """
-    status = "Vanguard status: Running" if active else "Vanguard status: Not running"
+    status = (
+        "Vanguard status: Running"
+        if active
+        else "Vanguard status: Not running (starts with League client)"
+    )
     return [
         (1, {"label": "Vanguard (Darling)", "enabled": False, "visible": True,
              "type": "standard"}, []),
@@ -309,6 +358,7 @@ def main():
         return 1
 
     bus_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+    icon_theme_path = ensure_icon_theme_dir()
     # Shared live state: the poll flips "active", the D-Bus callbacks read it.
     state = {"active": False, "revision": 1}
 
@@ -318,7 +368,7 @@ def main():
             invocation.return_error(Gio.dbus_error_quark(),
                                     Gio.DBusError.UNKNOWN_INTERFACE, interface)
             return
-        values = _item_variants(tray_values(state["active"]))
+        values = _item_variants(tray_values(state["active"], icon_theme_path))
         if method == "Get":
             _, name = parameters.unpack()
             if name not in values:
@@ -367,9 +417,9 @@ def main():
             # Read-only tray: clicks and open/close events carry no action.
             invocation.return_value(GLib.Variant("()", ()))
         elif method == "AboutToShow":
-            # The layout only changes with the status, which bumps the revision
-            # and emits LayoutUpdated; it is never stale between changes.
-            invocation.return_value(GLib.Variant("(b)", (False,)))
+            # Returning True prompts AppIndicator shells to refetch the menu
+            # layout on click even if an earlier LayoutUpdated was coalesced.
+            invocation.return_value(GLib.Variant("(b)", (True,)))
         else:
             invocation.return_error(Gio.dbus_error_quark(),
                                     Gio.DBusError.UNKNOWN_METHOD, method)
@@ -396,7 +446,7 @@ def main():
         if active == state["active"]:
             return True
         state["active"] = active
-        values = _item_variants(tray_values(active))
+        values = _item_variants(tray_values(active, icon_theme_path))
         # Status stays Active in every state; only the icon and tooltip move.
         changed = {key: values[key] for key in ("IconName", "ToolTip")}
         conn.emit_signal(None, ITEM_PATH, "org.freedesktop.DBus.Properties",
@@ -404,8 +454,17 @@ def main():
                          GLib.Variant("(sa{sv}as)",
                                       ("org.kde.StatusNotifierItem", changed,
                                        ["IconName", "ToolTip"])))
+        conn.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem",
+                         "NewIcon", None)
+        conn.emit_signal(None, ITEM_PATH, "org.kde.StatusNotifierItem",
+                         "NewToolTip", None)
         # The menu's status row follows the icon; tell the shell to refetch.
         state["revision"] += 1
+        status_props = _menu_property_variants(menu_items(active)[1][1], ())
+        conn.emit_signal(None, MENU_PATH, "com.canonical.dbusmenu",
+                         "ItemsPropertiesUpdated",
+                         GLib.Variant("(a(ia{sv})a(ias))",
+                                      ([(2, status_props)], [])))
         conn.emit_signal(None, MENU_PATH, "com.canonical.dbusmenu",
                          "LayoutUpdated",
                          GLib.Variant("(ui)", (state["revision"], 0)))

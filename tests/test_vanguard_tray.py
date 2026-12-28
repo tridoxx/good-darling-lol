@@ -72,10 +72,18 @@ class VanguardTrayTests(unittest.TestCase):
         # never drop below Active; the state lives in the icon and tooltip.
         self.assertEqual(idle['Status'], 'Active')
         self.assertEqual(active['Status'], 'Active')
-        self.assertEqual(idle['IconName'], 'security-low-symbolic')
-        self.assertEqual(active['IconName'], 'security-high-symbolic')
-        self.assertIn('not running', idle['ToolTipStatus'])
-        self.assertIn('running', active['ToolTipStatus'])
+        self.assertEqual(idle['IconName'], 'vanguard-stopped')
+        self.assertEqual(active['IconName'], 'vanguard-running')
+        self.assertIn('not running', idle['ToolTipStatus'].lower())
+        self.assertIn('league client', idle['ToolTipStatus'].lower())
+        self.assertIn('running', active['ToolTipStatus'].lower())
+
+    def test_icon_theme_dir_writes_red_and_green_shields(self):
+        icon_dir = Path(self.tray.ensure_icon_theme_dir(self.tmp.name))
+        running = (icon_dir / 'vanguard-running.svg').read_text()
+        stopped = (icon_dir / 'vanguard-stopped.svg').read_text()
+        self.assertIn('#22c55e', running)
+        self.assertIn('#ef4444', stopped)
 
     def test_ignores_unrelated_and_near_miss_processes(self):
         self.write_pid(1, 'bash', '/usr/bin/bash --login')
@@ -96,7 +104,7 @@ class VanguardTrayTests(unittest.TestCase):
         # Item 2: the live status, enabled so the shell renders it as a row.
         self.assertEqual(idle[1][0], 2)
         self.assertEqual(active[1][1]["label"], "Vanguard status: Running")
-        self.assertEqual(idle[1][1]["label"], "Vanguard status: Not running")
+        self.assertEqual(idle[1][1]["label"], "Vanguard status: Not running (starts with League client)")
         self.assertTrue(idle[1][1]["enabled"])
         self.assertTrue(active[1][1]["enabled"])
 
@@ -107,7 +115,7 @@ class VanguardTrayTests(unittest.TestCase):
         self.assertEqual([child[0] for child in layout[2]], [1, 2])
         self.assertEqual(layout[2][1][1]["label"], "Vanguard status: Running")
         idle = self.tray.menu_layout(False)
-        self.assertEqual(idle[2][1][1]["label"], "Vanguard status: Not running")
+        self.assertEqual(idle[2][1][1]["label"], "Vanguard status: Not running (starts with League client)")
 
     def test_menu_layout_recursion_depth(self):
         # depth 0 returns only the root; positive depths walk that many levels.
