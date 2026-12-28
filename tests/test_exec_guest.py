@@ -104,10 +104,14 @@ class ExecTests(unittest.TestCase):
         child = self.run_helper({**REQUIRED, **SESSION, 'SHELL': '/bin/fish', 'RCLOL_FILTER_HOST_ENV': '1'})
         self.assertEqual(child['fds'], [0, 1, 2])
         self.assertFalse(set(SESSION) & set(child['env']))
+        # rewrite_guest_paths maps host home paths to their guest equivalents;
+        # PATH gains the guest sbin dirs; DPREFIX stays the host path for the loader.
+        rewritten = {'HOME': '/Users/u', 'XDG_CONFIG_HOME': '/Users/u/.config',
+                     'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}
         for name, value in REQUIRED.items():
-            expected = '/usr/bin:/bin:/usr/sbin:/sbin' if name == 'PATH' else value
-            self.assertEqual(child['env'].get(name), expected, name)
+            self.assertEqual(child['env'].get(name), rewritten.get(name, value), name)
         self.assertEqual(child['env']['SHELL'], '/bin/zsh')
+        self.assertEqual(child['env']['__mldr_sockpath'], '/var/tmp/darlingserver.sock')
         self.assertNotIn('RCLOL_FILTER_HOST_ENV', child['env'])
         self.assertNotIn('RCLOL_KEEP_HOST_ENV', child['env'])
 

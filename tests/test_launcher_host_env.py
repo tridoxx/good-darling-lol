@@ -630,9 +630,10 @@ class DenyImages(HostEnvFixture):
 class ShaderCacheDirectories(HostEnvFixture):
     """Host shader caches: the guest $HOME (/Users/<user>) does not exist on the host."""
 
-    BLOCK = launcher_text('cache_root=${XDG_CACHE_HOME',
-                          '# NVIDIA proprietary driver: limit pre-rendered frames.')
+    BLOCK = launcher_text('cache_root=/var/tmp/darling-lol',
+                          '# The guest connects to the darling server')
     SHOW = 'printf "%s\\n%s\\n" "$MESA_SHADER_CACHE_DIR" "$__GL_SHADER_DISK_CACHE_PATH"'
+    CACHE_ROOT = '/var/tmp/darling-lol'
 
     def setUp(self):
         super().setUp()
@@ -640,14 +641,16 @@ class ShaderCacheDirectories(HostEnvFixture):
 
     def test_nvidia_cache_defaults_to_a_host_directory_next_to_mesa(self):
         mesa, nvidia = self.run_block(self.BLOCK, self.SHOW).splitlines()
-        self.assertEqual(mesa, str(self.home / '.cache/darling-lol'))
-        self.assertEqual(nvidia, str(self.home / '.cache/darling-lol/nvidia'))
+        self.assertEqual(mesa, self.CACHE_ROOT)
+        self.assertEqual(nvidia, self.CACHE_ROOT + '/nvidia')
         self.assertTrue(Path(nvidia).is_dir())
 
-    def test_nvidia_cache_follows_xdg_cache_home(self):
+    def test_nvidia_cache_ignores_xdg_cache_home_to_avoid_leaking_home(self):
+        # The launcher hardcodes /var/tmp/darling-lol because the host XDG_CACHE_HOME
+        # and HOME both name /home/<user>, which the guest (/Users/<user>) cannot see.
         cache = Path(self.tmp.name) / 'xdg cache'
         _, nvidia = self.run_block(self.BLOCK, self.SHOW, XDG_CACHE_HOME=str(cache)).splitlines()
-        self.assertEqual(nvidia, str(cache / 'darling-lol/nvidia'))
+        self.assertEqual(nvidia, self.CACHE_ROOT + '/nvidia')
         self.assertTrue(Path(nvidia).is_dir())
 
     def test_a_cache_path_set_by_the_user_is_kept(self):
@@ -661,7 +664,7 @@ class ShaderCacheDirectories(HostEnvFixture):
         tail = 'sh -c \'printf "%s" "${__GL_SHADER_DISK_CACHE_PATH-unset}"\''
         (self.bin / 'sh').symlink_to(SH)
         self.assertEqual(self.run_block(self.BLOCK, tail),
-                         str(self.home / '.cache/darling-lol/nvidia'))
+                         self.CACHE_ROOT + '/nvidia')
 
 
 if __name__ == '__main__':

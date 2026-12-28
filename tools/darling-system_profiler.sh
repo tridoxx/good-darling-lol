@@ -127,18 +127,11 @@ displays() { # one line per GPU: kind|vendor|device|vram MB or empty|name|bus
  valid_vram "$profile_vram" || profile_vram=
  host_vram=${RCLOL_HOST_GPU_VRAM_MB:-}
  valid_vram "$host_vram" || host_vram=
- # In mac mode with no Intel host card, only the first discrete-mapped card is
- # the Radeon Pro 5500M; later discrete cards become the integrated UHD 630,
- # like IOGraphicsAcceleratorIds::acceleratorsFor (iokitd) and MTLDeviceInfo
- # ::macGpuName (Metal). Pre-scan for an Intel card and arm the discrete latch.
- host_has_intel=0
- if [ "$mac_gpu_profile" = 1 ]; then
-  for card in "$host"/sys/class/drm/card[0-9] "$host"/sys/class/drm/card[0-9][0-9]; do
-   [ -r "$card/device/vendor" ] || continue
-   [ "$(sed 's/^0x//' "$card/device/vendor")" = 8086 ] && host_has_intel=1
-  done
- fi
- discrete_assigned=0
+ # In mac mode an AMD card beside the host's discrete GPU (an NVIDIA card, or an
+ # AMD card with strictly more VRAM) is the MacBookPro16,1's integrated UHD
+ # Graphics 630; every other discrete card is the Radeon Pro 5500M. Same rule as
+ # IOGraphicsAcceleratorIds::presentedAsIntegrated (iokitd) and
+ # MTLDeviceInfo::presentedAsIntegrated (Metal); keep the copies identical.
  for card in "$host"/sys/class/drm/card[0-9] "$host"/sys/class/drm/card[0-9][0-9]; do
   [ -r "$card/device/vendor" ] || continue
   vendor=$(sed 's/^0x//' "$card/device/vendor"); device=$(sed 's/^0x//' "$card/device/device")
@@ -161,11 +154,6 @@ displays() { # one line per GPU: kind|vendor|device|vram MB or empty|name|bus
   [ -n "$name" ] || name=$(pci_name "$vendor" "$device"); [ -n "$name" ] || name="Display"
   if [ "$mac_gpu_profile" = 1 ]; then
    [ "$vendor" = 1002 ] && presented_as_integrated "$card" && vendor=8086
-   # No Intel host card: the first discrete card owns the 5500M, later discrete
-   # cards become the integrated UHD 630 (MacBookPro16,1's pair).
-   if [ "$host_has_intel" = 0 ] && { [ "$vendor" = 1002 ] || [ "$vendor" = 10de ]; }; then
-    if [ "$discrete_assigned" = 1 ]; then vendor=8086; else discrete_assigned=1; fi
-   fi
    case "$vendor" in
     1002|10de) vendor=1002; device=7340; name='AMD Radeon Pro 5500M'
           valid_vram "$vram" || vram=4096

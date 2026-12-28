@@ -170,18 +170,34 @@ class SecureResponses(Responses):
 @contextmanager
 def https():
     with tempfile.TemporaryDirectory(prefix='dl-tls-') as folder:
+        ca_cert = Path(folder) / 'ca.pem'
+        ca_key = Path(folder) / 'ca.key'
         cert = Path(folder) / 'localhost.pem'
         key = Path(folder) / 'key.pem'
+        # A real CA and a server certificate it signed: OpenSSL 4 no longer
+        # trusts a bare self-signed certificate as its own trust anchor, so the
+        # fixture must present a chain the client can verify against the CA.
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-                        '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=localhost',
-                        '-addext', 'subjectAltName=IP:127.0.0.1'], check=True,
+                        '-keyout', ca_key, '-out', ca_cert, '-days', '2', '-subj', '/CN=dl-test-ca',
+                        '-addext', 'basicConstraints=critical,CA:TRUE',
+                        '-addext', 'keyUsage=critical,keyCertSign,cRLSign'], check=True,
+                       stderr=subprocess.PIPE, timeout=15)
+        csr = Path(folder) / 'localhost.csr'
+        subprocess.run(['openssl', 'req', '-newkey', 'rsa:2048', '-nodes',
+                        '-keyout', key, '-out', csr, '-subj', '/CN=localhost'], check=True,
+                       stderr=subprocess.PIPE, timeout=15)
+        san = Path(folder) / 'san.cnf'
+        san.write_text('subjectAltName=IP:127.0.0.1\n')
+        subprocess.run(['openssl', 'x509', '-req', '-in', str(csr), '-CA', str(ca_cert),
+                        '-CAkey', str(ca_key), '-CAcreateserial', '-days', '1',
+                        '-extfile', str(san), '-out', str(cert)], check=True,
                        stderr=subprocess.PIPE, timeout=15)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
         server = SecureServer(('127.0.0.1', 0), SecureResponses)
         server.context = context
         with serving(server):
-            yield server.server_port, cert
+            yield server.server_port, ca_cert
 
 
 @contextmanager

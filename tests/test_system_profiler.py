@@ -89,9 +89,8 @@ class SystemProfilerTests(unittest.TestCase):
         self.bin = Path(self.folder.name)
         self.stub('sysctl', 'import sys\nvalues = %r\nname = sys.argv[-1]\n'
                   'if name not in values: sys.exit(1)\nprint(values[name])' % SYSCTL)
-        self.stub('sw_vers', 'import sys\nprint({"-productName": "macOS", "-productVersion": "11.7.4", '
-                  '"-buildVersion": "20G1120"}[sys.argv[1]])')
-        self.stub('uname', 'print("Darwin 20.6.0")')
+        self.stub('sw_vers', 'import sys\nprint({"-productName": "macOS", "-productVersion": "14.7", '
+                  '"-buildVersion": "23H124"}[sys.argv[1]])')
         self.stub('hostname', 'print("darling")')
         self.stub('ioreg', 'import sys\nsys.stdout.write(%r)' % IOREG)
 
@@ -150,7 +149,11 @@ class SystemProfilerTests(unittest.TestCase):
     def test_software_overview(self):
         item = self.xml_items('SPSoftwareDataType')
         self.assertEqual(item, {
-            '_name': 'os_overview', 'os_version': 'macOS 11.7.4 (20G1120)', 'kernel_version': 'Darwin 20.6.0',
+            '_name': 'os_overview', 'os_version': 'macOS 14.7 (23H124)',
+            # The emulated Darwin identity hardcoded by the profiler; system_profiler
+            # runs in the host shell, so uname would report the Linux host instead.
+            'kernel_version': 'Darwin Kernel Version 23.6.0: Mon Jul  1 18:17:41 PDT '
+                              '2024; root:xnu-10063.141.1~1/RELEASE_X86_64',
             'boot_volume': 'Macintosh HD', 'boot_mode': 'normal_boot', 'local_host_name': 'darling',
             'user_name': 'player',
         })
