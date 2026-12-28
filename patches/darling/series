@@ -47,3 +47,4 @@ pr402-faster-darling-build.patch
 pr430-gamecontroller-gcmouse-stub.patch
 pr396-guest-uid-501.patch
 rclol-audio-app-name.patch
+fix-cgl-present-host-uid.patch

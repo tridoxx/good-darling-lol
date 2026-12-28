@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: darling-lol <dev@darling-lol>
+Date: Mon, 28 Dec 2026 11:08:00 -0500
+Subject: [PATCH] OpenGL: look up host UID for darling-ca-gpu-target after guest UID 501 change
+
+---
+ src/frameworks/OpenGL/OpenGL.c | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
+--- a/src/frameworks/OpenGL/OpenGL.c
++++ b/src/frameworks/OpenGL/OpenGL.c
+@@ -1060,13 +1060,21 @@ CGL_EXPORT int CGLPresentIOSurface(IOSurfaceRef surface) {
+         return 0;
+     }
+     if(!ctx->native_present_target){
+-        char path[128];snprintf(path,sizeof(path),"/dev/shm/darling-ca-gpu-target-%u-%zu-%zu",getuid(),width,height);
+-        int fd=(int)__lolsys_syscall((long)path,2,0,0,0,0,2);if(getenv("RCLOL_GPU_DIRECT_TRACE"))fprintf(stderr,"GPU_DIRECT target_open=%d uid=%u size=%zux%zu\n",fd,getuid(),width,height);if(fd>=0){
+-            struct stat metadata;
+-            long mapped=-1;
+-            if(fstat(fd,&metadata)==0 && metadata.st_size>=sizeof(DarlingNativePresentTarget) && metadata.st_uid==getuid())
+-                mapped=__lolsys_syscall(0,sizeof(DarlingNativePresentTarget),3,1,fd,0,9);
+-            if(mapped>0 || mapped < -4095)ctx->native_present_target=(void*)mapped;__lolsys_syscall(fd,0,0,0,0,0,3);
++        long hostUid = __lolsys_syscall(0,0,0,0,0,0,102);
++        unsigned uids[2] = { hostUid >= 0 ? (unsigned)hostUid : (unsigned)getuid(), (unsigned)getuid() };
++        for(unsigned ui = 0; ui < 2 && !ctx->native_present_target; ++ui) {
++            if(ui == 1 && uids[1] == uids[0]) break;
++            char path[128];snprintf(path,sizeof(path),"/dev/shm/darling-ca-gpu-target-%u-%zu-%zu",uids[ui],width,height);
++            int fd=(int)__lolsys_syscall((long)path,2,0,0,0,0,2);
++            if(getenv("RCLOL_GPU_DIRECT_TRACE"))fprintf(stderr,"GPU_DIRECT target_open=%d uid=%u size=%zux%zu\n",fd,uids[ui],width,height);
++            if(fd>=0){
++                long fileSize=__lolsys_syscall(fd,0,2,0,0,0,8);
++                long mapped=-1;
++                if(fileSize>=(long)sizeof(DarlingNativePresentTarget))
++                    mapped=__lolsys_syscall(0,sizeof(DarlingNativePresentTarget),3,1,fd,0,9);
++                if(mapped>0 || mapped < -4095)ctx->native_present_target=(void*)mapped;
++                __lolsys_syscall(fd,0,0,0,0,0,3);
++            }
+         }
+     }
+     DarlingNativePresentTarget *target=ctx->native_present_target;
+-- 
+2.43.0
