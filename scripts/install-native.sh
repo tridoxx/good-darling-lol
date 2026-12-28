@@ -1454,7 +1454,7 @@ create_desktop_entry() {
 
   local entry="${HOME:-}/.local/share/applications/darling-launcher.desktop"
   if [[ -f $entry ]] && ! grep -q 'scripts/launch-shortcut.sh' "$entry"; then
-    info 'Updating the Darling Launcher shortcut to use scripts/launch-shortcut.sh (Riot Client auto-installer).'
+    info 'Updating the League of Linux shortcut to use scripts/launch-shortcut.sh (Riot Client auto-installer).'
   fi
 
   # Re-emit the helper's report in the dim summary color; stderr passes
@@ -1471,7 +1471,7 @@ create_desktop_entry() {
   if (( helper_rc != 0 )); then
     warning 'Could not create the desktop entry. Run scripts/create-desktop-entry.sh afterwards.'
   elif [[ -f $entry ]] && ! grep -q 'scripts/launch-shortcut.sh' "$entry"; then
-    warning 'The Darling Launcher shortcut is still outdated; re-run scripts/create-desktop-entry.sh to finish updating it.'
+    warning 'The League of Linux shortcut is still outdated; re-run scripts/create-desktop-entry.sh to finish updating it.'
   fi
 }
 

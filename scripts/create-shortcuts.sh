@@ -14,7 +14,7 @@ TARGET_DIR=$(cd -- "$(dirname -- "$SCRIPT_PATH")/.." && pwd)
 HELPER="$TARGET_DIR/build/runtime/tools/desktop-entry.py"
 LAUNCHER_ENTRY="${HOME:-}/.local/share/applications/darling-launcher.desktop"
 
-readonly DEFAULT_NAME='Darling Launcher'
+readonly DEFAULT_NAME='League of Linux'
 readonly DEFAULT_TOOLBOX='darling-lol'
 # Locales the Riot Client ships; keep in sync with LOCALES in
 # scripts/install-native.sh and scripts/common.py (tests/test_create_shortcuts.py
@@ -129,7 +129,7 @@ Actions (chosen from the menu when not given):
 Options:
   -y, --yes          Accept the defaults without prompting (required without a
                      terminal; an action is required too)
-  --name NAME        Launcher shortcut name (default: Darling Launcher)
+  --name NAME        Launcher shortcut name (default: League of Linux)
   --toolbox NAME     Run the shortcut through the given Toolbox container
                      (falls back to Distrobox when available); an empty value
                      runs it on the host

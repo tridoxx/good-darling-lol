@@ -153,6 +153,10 @@ class VanguardTrayTests(unittest.TestCase):
         desktop_run = (ROOT / 'scripts' / 'desktop-run.sh').read_text()
         self.assertIn('RCLOL_VANGUARD_TRAY="${RCLOL_VANGUARD_TRAY:-1}"', desktop_run)
 
+    def test_run_sh_enables_tray_with_display(self):
+        run_sh = (ROOT / 'scripts' / 'run.sh').read_text()
+        self.assertIn('RCLOL_VANGUARD_TRAY="${RCLOL_VANGUARD_TRAY:-1}"', run_sh)
+
 
 if __name__ == '__main__':
     unittest.main()

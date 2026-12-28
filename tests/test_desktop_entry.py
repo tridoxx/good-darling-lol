@@ -88,12 +88,12 @@ class DesktopEntryTests(unittest.TestCase):
         result = self.install(project)
         self.assertEqual(result.returncode, 0, result.stderr)
         text = self.entry().read_text()
-        self.assertIn('Name=Darling Launcher\n', text)
+        self.assertIn('Name=League of Linux\n', text)
         self.assertIn('Icon=darling-launcher\n', text)
         self.assertIn(f'Path={project}\n', text)
         exec_line = next(line for line in text.splitlines() if line.startswith('Exec='))
         self.assertIn(str(project / 'scripts/launch-shortcut.sh'), exec_line)
-        for field in ('Name', 'Comment', 'GenericName', 'Keywords'):
+        for field in ('Comment', 'GenericName', 'Keywords'):
             line = next(line for line in text.splitlines() if line.startswith(field + '='))
             for brand in ('League', 'LoL', 'Riot', 'Vanguard', 'anti-cheat'):
                 self.assertNotIn(brand.lower(), line.lower())
@@ -328,7 +328,7 @@ class DesktopEntryTests(unittest.TestCase):
         launcher = parse_entry(self.entry().read_text())
         self.assertEqual(launcher['Keywords'],
                          'Darling;Launcher;Compatibility;LoL;League;League of Legends;Riot;')
-        for field in ('Name', 'Comment', 'GenericName'):
+        for field in ('Comment', 'GenericName'):
             for brand in ('League', 'LoL', 'Riot'):
                 self.assertNotIn(brand.lower(), launcher[field].lower())
         self.assertEqual(launcher['StartupWMClass'], 'RiotClientServices')
@@ -467,7 +467,7 @@ class DesktopEntryTests(unittest.TestCase):
         result = self.install(project, '--window-entries')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(window.is_symlink())
-        self.assertEqual(parse_entry(self.entry().read_text())['Name'], 'Darling Launcher')
+        self.assertEqual(parse_entry(self.entry().read_text())['Name'], 'League of Linux')
         self.assertNotIn('NoDisplay=true', self.entry().read_text())
         self.assertIn('NoDisplay=true', window.read_text())
         self.assertEqual(parse_entry(launcher)['Exec'], parse_entry(self.entry().read_text())['Exec'])
@@ -789,14 +789,14 @@ class DesktopEntryTests(unittest.TestCase):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertEqual(
             shown.stdout,
-            'owned=yes\nname=Darling Launcher\nicon=darling-launcher\n'
+            'owned=yes\nname=League of Linux\nicon=darling-launcher\n'
             'toolbox=\ndistrobox=my box\nenv=RCLOL_REGION=TR\n',
         )
         # Entries written before DBX_CONTAINER_MANAGER=podman pinning still parse and stay owned.
         self.entry().write_text(
             '[Desktop Entry]\n'
             'Type=Application\n'
-            'Name=Darling Launcher\n'
+            'Name=League of Linux\n'
             'Icon=darling-launcher\n'
             f'Exec=distrobox enter --no-tty --name "my box" -- "{project}/scripts/launch-shortcut.sh"\n'
         )
@@ -806,7 +806,7 @@ class DesktopEntryTests(unittest.TestCase):
         )
         self.assertEqual(
             legacy_shown.stdout,
-            'owned=yes\nname=Darling Launcher\nicon=darling-launcher\n'
+            'owned=yes\nname=League of Linux\nicon=darling-launcher\n'
             'toolbox=\ndistrobox=my box\n',
         )
         removed = subprocess.run(

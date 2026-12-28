@@ -259,7 +259,7 @@ Exec=darling-launcher
 GenericName=Game
 Icon=darling-launcher
 Keywords=Darling;Launcher;Compatibility;
-Name=Darling Launcher
+Name=League of Linux
 StartupWMClass=RiotClientServices
 Terminal=true
 Type=Application
@@ -345,7 +345,7 @@ DESKTOP_EOF
           python3 -m unittest discover -s tests -v
           python3 scripts/validate.py
           grep -q '^Terminal=true$' ${darlingLol}/share/applications/darling-launcher.desktop
-          grep -q '^Name=Darling Launcher$' ${darlingLol}/share/applications/darling-launcher.desktop
+          grep -q '^Name=League of Linux$' ${darlingLol}/share/applications/darling-launcher.desktop
           grep -q '^Icon=darling-launcher$' ${darlingLol}/share/applications/darling-launcher.desktop
           grep -q '^Keywords=Darling;Launcher;Compatibility;$' ${darlingLol}/share/applications/darling-launcher.desktop
           grep -q '^Categories=Game;$' ${darlingLol}/share/applications/darling-launcher.desktop

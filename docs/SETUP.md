@@ -87,7 +87,7 @@ The normal launcher starts neither an Electron inspector nor client API/UI helpe
 
 ## Application-menu diagnostics and recovery options
 
-`scripts/create-desktop-entry.sh` creates a `Darling Launcher` application-menu
+`scripts/create-desktop-entry.sh` creates a `League of Linux` application-menu
 entry that runs `scripts/desktop-run.sh`, preserving the normal launcher behavior
 and saving stdout/stderr in `build/desktop-launch.log` with mode 0600. Logs can
 contain private session details; do not attach raw launcher logs to a public

@@ -1394,21 +1394,21 @@ create_desktop_entry
     def test_an_outdated_shortcut_is_flagged_and_refreshed(self):
         result, _, entry_text = self.create_entry(entry='old')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Updating the Darling Launcher shortcut', result.stdout)
+        self.assertIn('Updating the League of Linux shortcut', result.stdout)
         self.assertNotIn('still outdated', result.stderr)
         self.assertIn('scripts/launch-shortcut.sh', entry_text)
 
     def test_a_current_shortcut_is_not_flagged(self):
         result, _, entry_text = self.create_entry(entry='current')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('Updating the Darling Launcher shortcut', result.stdout)
+        self.assertNotIn('Updating the League of Linux shortcut', result.stdout)
         self.assertNotIn('still outdated', result.stderr)
         self.assertIn('scripts/launch-shortcut.sh', entry_text)
 
     def test_a_failed_helper_leaves_the_outdated_shortcut_with_a_warning(self):
         result, _, entry_text = self.create_entry(entry='old', helper_fails=True)
         self.assertEqual(result.returncode, 0)
-        self.assertIn('Updating the Darling Launcher shortcut', result.stdout)
+        self.assertIn('Updating the League of Linux shortcut', result.stdout)
         self.assertIn('Could not create the desktop entry', result.stderr)
         self.assertIn('scripts/desktop-run.sh', entry_text)
 

@@ -336,7 +336,7 @@ def extract_prefix_icons(prefix: Path, icons_base: Path) -> dict:
 
 
 def main(toolbox: str | None = None, window_entries: bool = False,
-         name: str = "Darling Launcher", env=(), icon: str | None = None,
+         name: str = "League of Linux", env=(), icon: str | None = None,
          distrobox: str | None = None):
     icons_base = HOST_HOME / ".local/share/icons"
     apps_base = HOST_HOME / ".local/share/applications"
@@ -467,7 +467,7 @@ Version=1.0
 Type=Application
 Name={display_name}
 GenericName=Game
-Comment=Window entry for the client started by the Darling Launcher
+Comment=Window entry for the client started by League of Linux
 Exec={exec_cmd}
 Path={project_path}
 Icon={entry_icon_value}
@@ -607,8 +607,8 @@ if __name__ == "__main__":
              "(or set DARLING_LOL_WINDOW_ENTRIES=1)",
     )
     parser.add_argument(
-        "--name", default="Darling Launcher", metavar="NAME",
-        help="display name of the launcher shortcut (default: Darling Launcher)",
+        "--name", default="League of Linux", metavar="NAME",
+        help="display name of the launcher shortcut (default: League of Linux)",
     )
     parser.add_argument(
         "--env", action="append", default=[], metavar="VAR=VALUE",
@@ -655,13 +655,13 @@ if __name__ == "__main__":
                 or arguments.window_entries
                 or arguments.remove or arguments.remove_all or arguments.env
                 or arguments.icon is not None
-                or arguments.name != "Darling Launcher"):
+                or arguments.name != "League of Linux"):
             parser.error("--show takes no other options")
         show()
     elif arguments.remove:
         if (arguments.toolbox is not None or arguments.distrobox is not None
                 or arguments.window_entries or arguments.env
-                or arguments.icon is not None or arguments.name != "Darling Launcher"):
+                or arguments.icon is not None or arguments.name != "League of Linux"):
             parser.error("--remove takes no creation options")
         remove(arguments.remove_all)
     else:

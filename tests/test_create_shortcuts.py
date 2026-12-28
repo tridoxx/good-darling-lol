@@ -282,7 +282,7 @@ exit 1
         result = self.run_script('--yes', '--create')
         self.assertEqual(result.returncode, 0, result.stderr)
         entry = parse_entry(self.entry().read_text())
-        self.assertEqual(entry['Name'], 'Darling Launcher')
+        self.assertEqual(entry['Name'], 'League of Linux')
         self.assertIn('scripts/launch-shortcut.sh', entry['Exec'])
         self.assertNotIn('env ', entry['Exec'])
         # Outside GNOME the question is skipped and no window entries appear.

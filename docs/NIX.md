@@ -91,7 +91,7 @@ darling-lol --installer
 darling-lol-shell
 ```
 
-The application menu entry is `Darling Launcher`, and `darling-launcher` is an
+The application menu entry is `League of Linux`, and `darling-launcher` is an
 alias for `darling-lol` for scripts that prefer the neutral name.
 
 If the desktop entry does not appear, ensure your desktop session includes

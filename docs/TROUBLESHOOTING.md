@@ -252,7 +252,7 @@ its filesystem version and configuration support an OverlayFS upper layer;
 otherwise set `DPREFIX` to a directory on a supported filesystem.
 `scripts/installer.sh` recognises this error, stops retrying and prints these steps.
 
-## The Darling Launcher shortcut does nothing
+## The League of Linux shortcut does nothing
 
 The menu/desktop shortcut runs `scripts/launch-shortcut.sh` (or `toolbox run -c <container> .../scripts/launch-shortcut.sh` in Toolbox mode). It checks for the Riot Client and, when it is missing, sends a desktop notification and runs `scripts/installer.sh` with the region recorded in `build/config.json`. Both outcomes write to `build/desktop-launch.log`, so read that file when a launch appears to do nothing:
 

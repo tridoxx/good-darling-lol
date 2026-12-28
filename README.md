@@ -140,15 +140,25 @@ For native and manual builds, install the Riot Client (change `euw` to your regi
 ./scripts/installer.sh euw
 ```
 
-Launch:
+Launch from any terminal with a single command pointing to the checkout's `scripts/run.sh` (it renders `build/runtime/`, enables `build/venv/bin`, starts the Vanguard status tray when a graphical display is active, applies `gamemoderun` if installed, and launches the Riot Client + Embedded Vanguard):
 
 ```bash
 ./scripts/run.sh
+# Or from any directory:
+/path/to/darling-lol/scripts/run.sh
+```
+
+Desktop shortcut (`League of Linux` + per-window GNOME icons and `vanguard-tray`):
+
+```bash
+bash scripts/create-desktop-entry.sh --window-entries
 ```
 
 First installs and future Riot updates can still hit compatibility gaps (e.g. an accepted Install action failing native LaunchAgent registration and leaving the download idle). The archived inspector-based workaround is excluded from the manual workflow. The client window-visibility correction is part of the installed runtime (Darling's AppKit overlay), not a patch to Riot's binaries. See [troubleshooting](docs/TROUBLESHOOTING.md) for the known limitation and the fixes already in the runtime.
 
 **Advanced launch options:**
+
+- **Vanguard tray & separated logs:** `RCLOL_VANGUARD_TRAY=0 ./scripts/run.sh` disables the tray icon (`1` by default in graphical sessions); `RCLOL_VANGUARD_LOGS=1 ./scripts/run.sh` writes separated per-source Vanguard logs under `build/vanguard-logs/<timestamp>/` (override directory with `RCLOL_VANGUARD_LOG_DIR=...`).
 
 - **Region/locale:** `RCLOL_REGION=NA RCLOL_LOCALE=en_US ./scripts/run.sh` (display follows `$DISPLAY`; legacy fallback is `:1`).
 - **Recover stale client** (client closed but `darlingserver` still running): `RCLOL_RECOVER_STALE_CLIENT=1 ./scripts/run.sh`. Stops only a windowless Riot/League/CEF tree at least 60 s old; preserves `darlingserver`, launchd/mldr, sockets and `.init.pid`. [Details](docs/TROUBLESHOOTING.md#client-remains-running-without-a-window).
