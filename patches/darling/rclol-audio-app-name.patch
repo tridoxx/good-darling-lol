@@ -1,13 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: tridoxx <tridoxx@users.noreply.github.com>
 Date: Sun, 27 Dec 2026 01:26:52 -0500
-Subject: coreaudio: label the host mixer stream via RCLOL_AUDIO_APP_NAME
+Subject: coreaudio: label the host mixer stream via RCLOL_AUDIO_APP_NAME and guest process
 
 The PulseAudio context Darling opens for guest audio is hardcoded as
-'Darling CoreAudio' in the host volume mixer. One darlingserver serves
-the whole prefix, so client and game share a single entry; let the
-launcher name it after the game instead, with RCLOL_AUDIO_APP_ID for
-the application id. Defaults are unchanged.
+'Darling CoreAudio' in the host volume mixer, and every stream is named
+'CoreAudio'. Let the launcher set RCLOL_AUDIO_APP_NAME / RCLOL_AUDIO_APP_ID
+for the application name, and label each PulseAudio stream after the guest
+process (Riot Client, League Client, Game) so client and game volumes can
+be distinguished in the host mixer.
 
 
 diff --git a/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp b/src/CoreAudio/CoreAudio/pulse/AudioHardwareImplPA.cpp
@@ -45,3 +46,36 @@ index c43382686eeda20aa949d85342cb8450a087d217..0f8cad7b1e895b4f0e2f0871499d98ba
          pa_proplist_free(properties);
          if(!m_context) { cb(nullptr);return; }
          PAContextReady ready;
+diff --git a/src/CoreAudio/CoreAudio/pulse/AudioHardwareStreamPA.cpp b/src/CoreAudio/CoreAudio/pulse/AudioHardwareStreamPA.cpp
+--- a/src/CoreAudio/CoreAudio/pulse/AudioHardwareStreamPA.cpp
++++ b/src/CoreAudio/CoreAudio/pulse/AudioHardwareStreamPA.cpp
+@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #include <iostream>
+ #include <type_traits>
+ #include <limits>
++#include <stdlib.h>
++#include <string.h>
+ 
+ AudioHardwareStreamPA::AudioHardwareStreamPA(AudioHardwareImplPA* hw, AudioDeviceIOProc callback, void* clientData)
+ : AudioHardwareStream(hw, false), m_callback(callback), m_clientData(clientData)
+@@ -46,7 +48,18 @@ void AudioHardwareStreamPA::initialize()
+ 			return;
+ 		}
+ 
+-		m_stream = pa_stream_new(context, "CoreAudio", &spec, nullptr);
++		const char* prog = getprogname();
++		const char* streamName = "CoreAudio";
++		if (prog && *prog) {
++			if (strcmp(prog, "LeagueofLegends") == 0)
++				streamName = "Game";
++			else if (strncmp(prog, "LeagueClient", 12) == 0)
++				streamName = "League Client";
++			else if (strncmp(prog, "RiotClient", 10) == 0)
++				streamName = "Riot Client";
++			else
++				streamName = prog;
++		}
++		m_stream = pa_stream_new(context, streamName, &spec, nullptr);
+         if(!m_stream) return;
+ 
+ 		//pa_stream_set_state_callback(m_stream, [](pa_stream *s, void *userdata) {
