@@ -1345,6 +1345,29 @@ It does not guarantee a particular GPU or a match with the OpenGL presenting
 GPU, and it does not make unsupported Metal features available. Include the `physical`, `selected` and `presenting` lines from
 `metal-device.log` when reporting the failure.
 
+### Pinning a specific GPU when one ICD exposes multiple GPUs
+
+If the same ICD exposes more than one discrete GPU (for example two NVIDIA
+cards sharing `nvidia_icd.json`, such as an RTX 3060 Ti `10de:2489` and an
+RTX 5060 Ti `10de:2d04`), `VK_ICD_FILENAMES` alone still exposes all GPUs on
+that driver. Use Mesa's `VK_LAYER_MESA_device_select` layer with a trailing `!`
+to pin a single `vendor:device` ID (find IDs with `vulkaninfo --summary`), and
+combine it with `METAL_INDIUM_GPU` if needed:
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json \
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json \
+MESA_VK_DEVICE_SELECT="10de:2489!" \
+METAL_INDIUM_GPU="3060 Ti" \
+sh scripts/run.sh
+```
+
+Verify that only the target GPU remains visible with:
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json MESA_VK_DEVICE_SELECT="10de:2489!" vulkaninfo --summary
+```
+
 ## Hybrid graphics laptops (AMD/Intel iGPU + NVIDIA)
 
 Metal renders with Vulkan, and each finished frame is handed to an OpenGL (EGL) context that presents it. The hand-off uses opaque file descriptors, which only work when Vulkan and OpenGL run on the same GPU. Indium takes the first Vulkan device the loader lists, and on a hybrid laptop both that device and the EGL context are normally the integrated GPU, so the discrete GPU stays idle. A report in [issue #3](https://github.com/lucannez64/darling-lol/issues/3) (Ryzen 9 5900HS, RTX 3060 Laptop) measured 60-70 FPS in ARAM on the integrated GPU; on the NVIDIA GPU the game showed a black screen, since fixed (see [NVIDIA](#nvidia)).
